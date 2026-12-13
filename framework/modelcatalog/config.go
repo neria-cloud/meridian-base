@@ -26,6 +26,14 @@ const (
 	// corrupted config and falls back to the default.
 	LiveModelsSyncDisabled = int64(0)
 
+	// MCPLibrarySyncDisabled is the sentinel for "never sync the MCP server
+	// catalog in the background". Mirrors LiveModelsSyncDisabled: 0 is a
+	// deliberate opt-out, a negative value is corrupted config that falls back
+	// to the default. Set this on an air-gapped deployment that does not ship a
+	// local catalog file, so the gateway stops dialing the default endpoint on
+	// every tick. An explicit force-sync from the UI still runs.
+	MCPLibrarySyncDisabled = int64(0)
+
 	ConfigLastPricingSyncKey    = "LastModelPricingSync"
 	ConfigLastParamsSyncKey     = "LastModelParametersSync"
 	ConfigLastMCPLibrarySyncKey = "LastMCPLibrarySync"
@@ -54,6 +62,12 @@ type Config struct {
 	// is the transport's configuration channel, carried here to keep every
 	// catalog cadence in one place.
 	LiveModelsSyncInterval *int64 `json:"live_models_sync_interval,omitempty"` // seconds
+
+	// OpenAPIURL is the OpenAPI spec /v1/mcp builds its tools from: an http(s)
+	// URL, or a path relative to the app directory. Nil or empty uses the build's
+	// default spec. Like LiveModelsSyncInterval, nothing in this package acts on
+	// it; the HTTP server reads it.
+	OpenAPIURL *string `json:"openapi_url,omitempty"`
 }
 
 // Type re-exports so external callers can continue importing the legacy
@@ -66,6 +80,8 @@ type (
 	PricingLookupScopes = datasheet.LookupScopes
 	ScopeKind           = datasheet.ScopeKind
 	MatchType           = datasheet.MatchType
+
+	CatalogPricingOverrides = datasheet.CatalogPricingOverrides
 
 	KeyConfigEntry = keyconfig.KeyEntry
 	AliasOwner     = keyconfig.AliasOwner

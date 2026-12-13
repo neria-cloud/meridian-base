@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	configstoreTables "github.com/neria-cloud/meridian-base/framework/configstore/tables"
-	"github.com/neria-cloud/meridian-base/transports/bifrost-http/lib"
+	"github.com/neria-cloud/meridian-base/transports/v2/bifrost-http/lib"
 )
 
 func TestValidateHeaderFilterConfig(t *testing.T) {

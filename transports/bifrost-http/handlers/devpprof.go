@@ -17,7 +17,7 @@ import (
 	"github.com/fasthttp/router"
 	"github.com/google/pprof/profile"
 	"github.com/neria-cloud/meridian-base/core/schemas"
-	"github.com/neria-cloud/meridian-base/transports/bifrost-http/lib"
+	"github.com/neria-cloud/meridian-base/transports/v2/bifrost-http/lib"
 	"github.com/valyala/fasthttp"
 )
 
@@ -586,6 +586,7 @@ func categorizeGoroutine(g *GoroutineGroup) {
 		"PostMCPHook",
 		"HTTPTransportPreHook",
 		"HTTPTransportPostHook",
+		"HTTPTransportResponseHeadersHook",
 		"CompleteAndFlushTrace",
 		"ProcessAndSend",
 		"handleProvider",

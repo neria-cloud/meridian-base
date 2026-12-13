@@ -39,6 +39,7 @@ func setupTestDB(t *testing.T) *gorm.DB {
 		&SessionsTable{},
 		&TableOauthConfig{},
 		&TableOauthToken{},
+		&TableMCPOauthFlow{},
 		&TableVectorStoreConfig{},
 		&TableWebhookEndpoint{},
 	)
@@ -168,6 +169,225 @@ func TestTableKey_VertexFieldsEncryptDecrypt(t *testing.T) {
 	assert.Equal(t, "123456789", found.VertexKeyConfig.ProjectNumber.GetValue())
 	assert.Equal(t, "us-central1", found.VertexKeyConfig.Region.GetValue())
 	assert.Equal(t, `{"type":"service_account"}`, found.VertexKeyConfig.AuthCredentials.GetValue())
+}
+
+func TestTableKey_OAuthFieldsEncryptDecrypt(t *testing.T) {
+	db := setupTestDB(t)
+
+	const pemBody = "-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJB\n-----END RSA PRIVATE KEY-----"
+
+	key := &TableKey{
+		Name:       "oauth-key",
+		ProviderID: 1,
+		Provider:   "acme_openai",
+		KeyID:      "oauth-uuid-1",
+		OAuthKeyConfig: &schemas.OAuthKeyConfig{
+			GrantType:                schemas.OAuthGrantJWTBearer,
+			TokenURL:                 *schemas.NewSecretVar("https://idp.example/oauth2/token"),
+			ClientID:                 schemas.NewSecretVar("cid-123"),
+			ClientSecret:             schemas.NewSecretVar("client-secret-456"),
+			PrivateKey:               schemas.NewSecretVar(pemBody),
+			Scopes:                   []string{"inference", "models"},
+			Audience:                 "https://idp.example/oauth2/token",
+			Issuer:                   "client-123",
+			Subject:                  "svc@example",
+			KeyID:                    "kid-1",
+			SigningAlgorithm:         "RS512",
+			AuthStyle:                schemas.OAuthAuthStyleBody,
+			ExtraParams:              map[string]string{"resource": "api://x"},
+			AssertionLifetimeSeconds: 120,
+		},
+	}
+
+	require.NoError(t, db.Create(key).Error)
+
+	raw := rawRow(t, db, "config_keys", key.ID)
+	assert.Equal(t, "encrypted", raw["encryption_status"])
+	// The secret and the private key are the whole credential; none of the four may sit in
+	// the table as plaintext, and none may leak into the settings column.
+	assert.NotEqual(t, pemBody, raw["oauth_private_key"])
+	assert.NotEqual(t, "client-secret-456", raw["oauth_client_secret"])
+	assert.NotEqual(t, "cid-123", raw["oauth_client_id"])
+	assert.NotEqual(t, "https://idp.example/oauth2/token", raw["oauth_token_url"])
+	settings, _ := raw["oauth_settings_json"].(string)
+	assert.NotContains(t, settings, "client-secret-456")
+	assert.NotContains(t, settings, "MIIBOgIBAAJB")
+	assert.NotContains(t, settings, "cid-123")
+	// extra_params may carry a credential, so the settings column is encrypted at rest too.
+	assert.NotContains(t, settings, `"jwt_bearer"`)
+	assert.NotContains(t, settings, "api://x")
+	assert.NotEmpty(t, settings)
+
+	var found TableKey
+	require.NoError(t, db.First(&found, key.ID).Error)
+	require.NotNil(t, found.OAuthKeyConfig)
+	got := found.OAuthKeyConfig
+	assert.Equal(t, schemas.OAuthGrantJWTBearer, got.GrantType)
+	assert.Equal(t, "https://idp.example/oauth2/token", got.TokenURL.GetValue())
+	require.NotNil(t, got.ClientID)
+	assert.Equal(t, "cid-123", got.ClientID.GetValue())
+	require.NotNil(t, got.ClientSecret)
+	assert.Equal(t, "client-secret-456", got.ClientSecret.GetValue())
+	require.NotNil(t, got.PrivateKey)
+	assert.Equal(t, pemBody, got.PrivateKey.GetValue())
+	assert.Equal(t, []string{"inference", "models"}, got.Scopes)
+	assert.Equal(t, "https://idp.example/oauth2/token", got.Audience)
+	assert.Equal(t, "client-123", got.Issuer)
+	assert.Equal(t, "svc@example", got.Subject)
+	assert.Equal(t, "kid-1", got.KeyID)
+	assert.Equal(t, "RS512", got.SigningAlgorithm)
+	assert.Equal(t, schemas.OAuthAuthStyleBody, got.AuthStyle)
+	assert.Equal(t, map[string]string{"resource": "api://x"}, got.ExtraParams)
+	assert.Equal(t, 120, got.AssertionLifetimeSeconds)
+}
+
+func TestTableKey_OAuthClientCredentialsOmitsUnsetFields(t *testing.T) {
+	db := setupTestDB(t)
+
+	key := &TableKey{
+		Name:       "oauth-cc",
+		ProviderID: 1,
+		Provider:   "acme_openai",
+		KeyID:      "oauth-uuid-2",
+		OAuthKeyConfig: &schemas.OAuthKeyConfig{
+			GrantType:    schemas.OAuthGrantClientCredentials,
+			TokenURL:     *schemas.NewSecretVar("https://idp.example/token"),
+			ClientID:     schemas.NewSecretVar("id"),
+			ClientSecret: schemas.NewSecretVar("secret"),
+		},
+	}
+	require.NoError(t, db.Create(key).Error)
+
+	var found TableKey
+	require.NoError(t, db.First(&found, key.ID).Error)
+	require.NotNil(t, found.OAuthKeyConfig)
+	assert.Nil(t, found.OAuthKeyConfig.PrivateKey, "an unset private key must round-trip as nil, not as an empty secret")
+	assert.Empty(t, found.OAuthKeyConfig.Scopes)
+	assert.Equal(t, schemas.OAuthGrantClientCredentials, found.OAuthKeyConfig.GrantType)
+}
+
+func TestTableKey_NoOAuthConfig_LeavesNil(t *testing.T) {
+	db := setupTestDB(t)
+
+	key := &TableKey{
+		Name:       "static-key",
+		ProviderID: 1,
+		Provider:   "openai",
+		KeyID:      "static-uuid-1",
+		Value:      *schemas.NewSecretVar("sk-test"),
+	}
+	require.NoError(t, db.Create(key).Error)
+
+	var found TableKey
+	require.NoError(t, db.First(&found, key.ID).Error)
+	assert.Nil(t, found.OAuthKeyConfig, "a static key must not gain an empty oauth config on read")
+}
+
+// TestTableKey_AnthropicWorkloadIdentityEncryptDecrypt pins the anthropic_workload_identity_json
+// column: every field survives save and find, the identity token is never readable at rest, and an
+// env reference is stored as the reference rather than the value it resolves to.
+func TestTableKey_AnthropicWorkloadIdentityEncryptDecrypt(t *testing.T) {
+	db := setupTestDB(t)
+	t.Setenv("TEST_ANTHROPIC_WIF_ORG_ID", "8c1d0f5e-0000-4000-8000-000000000001")
+
+	const jwt = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJzeXN0ZW06c2VydmljZWFjY291bnQ6Ymlmcm9zdCJ9.c2lnbmF0dXJl"
+	key := &TableKey{
+		Name:       "anthropic-wif-key",
+		ProviderID: 1,
+		Provider:   "anthropic",
+		KeyID:      "anthropic-wif-uuid-1",
+		AnthropicKeyConfig: &schemas.AnthropicKeyConfig{
+			WorkloadIdentity: &schemas.AnthropicWorkloadIdentityConfig{
+				FederationRuleID: *schemas.NewSecretVar("fdrl_01abc"),
+				OrganizationID:   *schemas.NewSecretVar("env.TEST_ANTHROPIC_WIF_ORG_ID"),
+				ServiceAccountID: *schemas.NewSecretVar("svac_01def"),
+				WorkspaceID:      schemas.NewSecretVar("wrkspc_01ghi"),
+				IdentitySource:   &schemas.IdentitySource{Type: schemas.IdentitySourceInline, Token: schemas.NewSecretVar(jwt)},
+			},
+		},
+	}
+	require.NoError(t, db.Create(key).Error)
+
+	raw := rawRow(t, db, "config_keys", key.ID)
+	assert.Equal(t, "encrypted", raw["encryption_status"])
+	stored, _ := raw["anthropic_workload_identity_json"].(string)
+	require.NotEmpty(t, stored)
+	assert.NotContains(t, stored, jwt, "the identity token must be encrypted at rest")
+	assert.NotContains(t, stored, "fdrl_01abc", "the whole block is encrypted, not only the token")
+	plain, err := encrypt.Decrypt(stored)
+	require.NoError(t, err)
+	assert.Contains(t, plain, `"organization_id":"env.TEST_ANTHROPIC_WIF_ORG_ID"`)
+	assert.NotContains(t, plain, "8c1d0f5e", "the resolved env value must not be persisted")
+
+	var found TableKey
+	require.NoError(t, db.First(&found, key.ID).Error)
+	require.True(t, found.AnthropicKeyConfig.HasWorkloadIdentity())
+	got := found.AnthropicKeyConfig.WorkloadIdentity
+	assert.Equal(t, "fdrl_01abc", got.FederationRuleID.GetValue())
+	assert.True(t, got.OrganizationID.IsFromEnv(), "the env reference must survive persistence")
+	assert.Equal(t, "env.TEST_ANTHROPIC_WIF_ORG_ID", got.OrganizationID.GetRawRef())
+	assert.Equal(t, "8c1d0f5e-0000-4000-8000-000000000001", got.OrganizationID.GetValue())
+	assert.Equal(t, "svac_01def", got.ServiceAccountID.GetValue())
+	assert.Equal(t, "wrkspc_01ghi", secretVarPtrValue(got.WorkspaceID))
+	require.NotNil(t, got.IdentitySource)
+	assert.Equal(t, schemas.IdentitySourceInline, got.IdentitySource.Type)
+	assert.Equal(t, jwt, secretVarPtrValue(got.IdentitySource.Token))
+
+	// Clearing the block clears the column.
+	found.AnthropicKeyConfig = nil
+	require.NoError(t, db.Save(&found).Error)
+	assert.Nil(t, rawRow(t, db, "config_keys", key.ID)["anthropic_workload_identity_json"])
+	var cleared TableKey
+	require.NoError(t, db.First(&cleared, key.ID).Error)
+	assert.Nil(t, cleared.AnthropicKeyConfig)
+}
+
+func TestTableKey_AnthropicWorkloadIdentityOmitsUnsetFields(t *testing.T) {
+	db := setupTestDB(t)
+
+	key := &TableKey{
+		Name:       "anthropic-wif-file",
+		ProviderID: 1,
+		Provider:   "anthropic",
+		KeyID:      "anthropic-wif-uuid-2",
+		AnthropicKeyConfig: &schemas.AnthropicKeyConfig{
+			WorkloadIdentity: &schemas.AnthropicWorkloadIdentityConfig{
+				FederationRuleID: *schemas.NewSecretVar("fdrl_01abc"),
+				OrganizationID:   *schemas.NewSecretVar("org-uuid"),
+				ServiceAccountID: *schemas.NewSecretVar("svac_01def"),
+				IdentitySource:   &schemas.IdentitySource{Type: schemas.IdentitySourceFile, Path: schemas.NewSecretVar("/var/run/secrets/anthropic/token")},
+			},
+		},
+	}
+	require.NoError(t, db.Create(key).Error)
+
+	var found TableKey
+	require.NoError(t, db.First(&found, key.ID).Error)
+	require.True(t, found.AnthropicKeyConfig.HasWorkloadIdentity())
+	src := found.AnthropicKeyConfig.WorkloadIdentity.IdentitySource
+	require.NotNil(t, src)
+	assert.Equal(t, "/var/run/secrets/anthropic/token", secretVarPtrValue(src.Path))
+	assert.Nil(t, src.Token, "an unset identity token must round-trip as nil")
+	assert.Nil(t, found.AnthropicKeyConfig.WorkloadIdentity.WorkspaceID)
+	assert.NoError(t, found.AnthropicKeyConfig.WorkloadIdentity.Validate(), "the reloaded block must still validate")
+}
+
+func TestTableKey_NoAnthropicConfig_LeavesNil(t *testing.T) {
+	db := setupTestDB(t)
+
+	key := &TableKey{
+		Name:       "anthropic-static",
+		ProviderID: 1,
+		Provider:   "anthropic",
+		KeyID:      "anthropic-static-uuid-1",
+		Value:      *schemas.NewSecretVar("sk-ant-test"),
+	}
+	require.NoError(t, db.Create(key).Error)
+
+	assert.Nil(t, rawRow(t, db, "config_keys", key.ID)["anthropic_workload_identity_json"])
+	var found TableKey
+	require.NoError(t, db.First(&found, key.ID).Error)
+	assert.Nil(t, found.AnthropicKeyConfig, "a static key must not gain an empty anthropic config on read")
 }
 
 func TestTableKey_BedrockFieldsEncryptDecrypt(t *testing.T) {
@@ -368,7 +588,6 @@ func TestTablePlugin_EncryptDecrypt(t *testing.T) {
 	plugin := &TablePlugin{
 		Name:    "test-plugin",
 		Enabled: true,
-		Version: 1,
 		Config:  map[string]any{"api_key": "secret-plugin-key", "endpoint": "https://plugin.example.com"},
 	}
 
@@ -393,7 +612,6 @@ func TestTablePlugin_EmptyConfig_NoEncryption(t *testing.T) {
 	plugin := &TablePlugin{
 		Name:    "empty-plugin",
 		Enabled: true,
-		Version: 1,
 		// nil Config will serialize to "{}"
 	}
 
@@ -503,9 +721,6 @@ func TestTableOauthConfig_EncryptDecrypt(t *testing.T) {
 		ClientID:     schemas.NewSecretVar("client-id-public"),
 		ClientSecret: schemas.NewSecretVar("super-secret-client-secret"),
 		RedirectURI:  "https://example.com/callback",
-		State:        "csrf-state-token",
-		CodeVerifier: "pkce-code-verifier-secret",
-		ExpiresAt:    time.Now().Add(15 * time.Minute),
 	}
 
 	require.NoError(t, db.Create(config).Error)
@@ -513,12 +728,10 @@ func TestTableOauthConfig_EncryptDecrypt(t *testing.T) {
 	raw := rawRow(t, db, "oauth_configs", "oauth-cfg-1")
 	assert.Equal(t, "encrypted", raw["encryption_status"])
 	assert.NotEqual(t, "super-secret-client-secret", raw["client_secret"])
-	assert.NotEqual(t, "pkce-code-verifier-secret", raw["code_verifier"])
 
 	var found TableOauthConfig
 	require.NoError(t, db.First(&found, "id = ?", "oauth-cfg-1").Error)
 	assert.Equal(t, "super-secret-client-secret", found.ClientSecret.GetValue())
-	assert.Equal(t, "pkce-code-verifier-secret", found.CodeVerifier)
 	// Non-sensitive fields should be unchanged
 	assert.Equal(t, "client-id-public", found.ClientID.GetValue())
 	assert.Equal(t, "https://example.com/callback", found.RedirectURI)
@@ -530,8 +743,6 @@ func TestTableOauthConfig_EmptySecret_NoError(t *testing.T) {
 	config := &TableOauthConfig{
 		ID:          "oauth-cfg-empty",
 		RedirectURI: "https://example.com/callback",
-		State:       "csrf-state-2",
-		ExpiresAt:   time.Now().Add(15 * time.Minute),
 	}
 
 	require.NoError(t, db.Create(config).Error)
@@ -539,6 +750,81 @@ func TestTableOauthConfig_EmptySecret_NoError(t *testing.T) {
 	var found TableOauthConfig
 	require.NoError(t, db.First(&found, "id = ?", "oauth-cfg-empty").Error)
 	assert.Equal(t, "", found.ClientSecret.GetValue())
+}
+
+// TestTableOauthConfig_SecretRef_StampsStatus covers a client_secret held as an
+// env/vault reference. There is nothing to cipher, but the row must still leave
+// plain_text: the startup backfill selects on that column, so a row left behind
+// is re-selected and re-written on every boot.
+func TestTableOauthConfig_SecretRef_StampsStatus(t *testing.T) {
+	for _, ref := range []string{"vault.oauth_configs/cfg/client_secret", "env.OAUTH_CLIENT_SECRET"} {
+		t.Run(ref, func(t *testing.T) {
+			db := setupTestDB(t)
+
+			config := &TableOauthConfig{
+				ID:           "oauth-cfg-ref",
+				ClientSecret: schemas.NewSecretVar(ref),
+				RedirectURI:  "https://example.com/callback",
+			}
+			require.NoError(t, db.Create(config).Error)
+
+			raw := rawRow(t, db, "oauth_configs", "oauth-cfg-ref")
+			assert.Equal(t, "encrypted", raw["encryption_status"])
+			assert.Equal(t, ref, raw["client_secret"], "the reference must be stored verbatim, not ciphered")
+
+			var found TableOauthConfig
+			require.NoError(t, db.First(&found, "id = ?", "oauth-cfg-ref").Error)
+			assert.Equal(t, ref, found.ClientSecret.GetRawRef())
+		})
+	}
+}
+
+// TestTableMCPOauthFlow_EncryptDecrypt covers the CodeVerifier encrypt/decrypt
+// round trip that TestTableOauthConfig_EncryptDecrypt used to exercise before
+// PKCE fields moved off TableOauthConfig onto TableMCPOauthFlow (see that
+// migration).
+func TestTableMCPOauthFlow_EncryptDecrypt(t *testing.T) {
+	db := setupTestDB(t)
+
+	flow := &TableMCPOauthFlow{
+		ID:            "flow-1",
+		MCPClientID:   "mcp-1",
+		OauthConfigID: "oauth-cfg-1",
+		State:         "csrf-state-token",
+		CodeVerifier:  "pkce-code-verifier-secret",
+		FlowMode:      "admin",
+		ExpiresAt:     time.Now().Add(15 * time.Minute),
+	}
+
+	require.NoError(t, db.Create(flow).Error)
+
+	raw := rawRow(t, db, "mcp_oauth_flows", "flow-1")
+	assert.Equal(t, "encrypted", raw["encryption_status"])
+	assert.NotEqual(t, "pkce-code-verifier-secret", raw["code_verifier"])
+
+	var found TableMCPOauthFlow
+	require.NoError(t, db.First(&found, "id = ?", "flow-1").Error)
+	assert.Equal(t, "pkce-code-verifier-secret", found.CodeVerifier)
+	// Non-sensitive fields should be unchanged
+	assert.Equal(t, "csrf-state-token", found.State)
+}
+
+func TestTableMCPOauthFlow_EmptyCodeVerifier_NoError(t *testing.T) {
+	db := setupTestDB(t)
+
+	flow := &TableMCPOauthFlow{
+		ID:            "flow-empty",
+		MCPClientID:   "mcp-1",
+		OauthConfigID: "oauth-cfg-1",
+		State:         "csrf-state-empty",
+		FlowMode:      "admin",
+		ExpiresAt:     time.Now().Add(15 * time.Minute),
+	}
+
+	require.NoError(t, db.Create(flow).Error)
+
+	var found TableMCPOauthFlow
+	require.NoError(t, db.First(&found, "id = ?", "flow-empty").Error)
 	assert.Equal(t, "", found.CodeVerifier)
 }
 
@@ -870,6 +1156,162 @@ func TestTableKey_BedrockMantleProjectID_RoundTrip(t *testing.T) {
 	assert.Equal(t, "us-east-1", found.BedrockMantleKeyConfig.Region.GetValue())
 }
 
+// TestTableKey_SageMakerKeyConfig_RoundTrip verifies every sagemaker_* column is written under
+// its explicit name (GORM would otherwise derive sage_maker_*), secrets are encrypted at rest, and
+// the config is rebuilt on read. Clearing the config must null the columns.
+func TestTableKey_SageMakerKeyConfig_RoundTrip(t *testing.T) {
+	db := setupTestDB(t)
+
+	const runtimeHost = "vpce-0abc123-x1y2z3.runtime.sagemaker.us-east-1.vpce.amazonaws.com"
+	key := &TableKey{
+		Name:       "sagemaker-key",
+		ProviderID: 1,
+		Provider:   "sagemaker",
+		KeyID:      "sagemaker-uuid",
+		Value:      *schemas.NewSecretVar(""),
+		SageMakerKeyConfig: &schemas.SageMakerKeyConfig{
+			AccessKey:       *schemas.NewSecretVar("AKIA-SAGEMAKER"),
+			SecretKey:       *schemas.NewSecretVar("wJalr-SAGEMAKER"),
+			SessionToken:    schemas.NewSecretVar("session-SAGEMAKER"),
+			Region:          schemas.NewSecretVar("us-east-1"),
+			RoleARN:         schemas.NewSecretVar("arn:aws:iam::123456789012:role/meridian"),
+			ExternalID:      schemas.NewSecretVar("ext-123"),
+			RoleSessionName: schemas.NewSecretVar("meridian-session"),
+			Endpoints:       &schemas.SageMakerEndpoints{Runtime: schemas.NewSecretVar(runtimeHost)},
+		},
+	}
+	require.NoError(t, db.Create(key).Error)
+
+	raw := rawRow(t, db, "config_keys", key.ID)
+	assert.Equal(t, "encrypted", raw["encryption_status"])
+	for col, plain := range map[string]string{
+		"sagemaker_access_key":        "AKIA-SAGEMAKER",
+		"sagemaker_secret_key":        "wJalr-SAGEMAKER",
+		"sagemaker_session_token":     "session-SAGEMAKER",
+		"sagemaker_role_arn":          "arn:aws:iam::123456789012:role/meridian",
+		"sagemaker_external_id":       "ext-123",
+		"sagemaker_role_session_name": "meridian-session",
+	} {
+		require.Contains(t, raw, col, "column %s must exist under its sagemaker_ name", col)
+		require.NotNil(t, raw[col], col)
+		assert.NotContains(t, raw[col], plain, "%s must be encrypted at rest", col)
+	}
+	assert.NotContains(t, raw["sagemaker_endpoints_json"], runtimeHost)
+
+	var found TableKey
+	require.NoError(t, db.First(&found, key.ID).Error)
+	require.NotNil(t, found.SageMakerKeyConfig)
+	cfg := found.SageMakerKeyConfig
+	assert.Equal(t, "AKIA-SAGEMAKER", cfg.AccessKey.GetValue())
+	assert.Equal(t, "wJalr-SAGEMAKER", cfg.SecretKey.GetValue())
+	assert.Equal(t, "session-SAGEMAKER", cfg.SessionToken.GetValue())
+	assert.Equal(t, "us-east-1", cfg.Region.GetValue())
+	assert.Equal(t, "arn:aws:iam::123456789012:role/meridian", cfg.RoleARN.GetValue())
+	assert.Equal(t, "ext-123", cfg.ExternalID.GetValue())
+	assert.Equal(t, "meridian-session", cfg.RoleSessionName.GetValue())
+	require.NotNil(t, cfg.Endpoints)
+	assert.Equal(t, runtimeHost, cfg.Endpoints.Runtime.GetValue())
+
+	found.SageMakerKeyConfig = nil
+	require.NoError(t, db.Save(&found).Error)
+	raw = rawRow(t, db, "config_keys", key.ID)
+	for _, col := range []string{"sagemaker_access_key", "sagemaker_secret_key", "sagemaker_region", "sagemaker_endpoints_json"} {
+		assert.Nil(t, raw[col], "%s must be cleared with the config", col)
+	}
+	var cleared TableKey
+	require.NoError(t, db.First(&cleared, key.ID).Error)
+	assert.Nil(t, cleared.SageMakerKeyConfig)
+}
+
+// TestTableKey_BedrockEndpoints_RoundTrip verifies the VPC endpoint hosts survive a save/find
+// cycle on both Bedrock configs. The columns are the only persistence path: BedrockKeyConfig is
+// a virtual field, so an endpoint without a column is silently dropped on write.
+func TestTableKey_BedrockEndpoints_RoundTrip(t *testing.T) {
+	db := setupTestDB(t)
+
+	const runtimeHost = "vpce-0abc123-x1y2z3.bedrock-runtime.eu-west-2.vpce.amazonaws.com"
+	const mantleHost = "vpce-0abc123-x1y2z3.bedrock-mantle.eu-west-2.vpce.amazonaws.com"
+
+	key := &TableKey{
+		Name:       "bedrock-vpce-key",
+		ProviderID: 1,
+		Provider:   "bedrock",
+		KeyID:      "bedrock-vpce-uuid",
+		Value:      *schemas.NewSecretVar(""),
+		BedrockKeyConfig: &schemas.BedrockKeyConfig{
+			AccessKey: *schemas.NewSecretVar("AKIA-VPCE"),
+			SecretKey: *schemas.NewSecretVar("wJalr-VPCE"),
+			Region:    schemas.NewSecretVar("eu-west-2"),
+			Endpoints: &schemas.BedrockEndpoints{
+				Runtime: schemas.NewSecretVar(runtimeHost),
+			},
+		},
+		BedrockMantleKeyConfig: &schemas.BedrockMantleKeyConfig{
+			AccessKey: *schemas.NewSecretVar("AKIA-VPCE-MANTLE"),
+			SecretKey: *schemas.NewSecretVar("wJalr-VPCE-MANTLE"),
+			Region:    schemas.NewSecretVar("eu-west-2"),
+			Endpoints: &schemas.BedrockEndpoints{
+				Mantle: schemas.NewSecretVar(mantleHost),
+			},
+		},
+	}
+
+	require.NoError(t, db.Create(key).Error)
+
+	raw := rawRow(t, db, "config_keys", key.ID)
+	assert.Equal(t, "encrypted", raw["encryption_status"])
+	assert.NotContains(t, raw["bedrock_endpoints_json"], runtimeHost)
+	assert.NotContains(t, raw["bedrock_mantle_endpoints_json"], mantleHost)
+
+	var found TableKey
+	require.NoError(t, db.First(&found, key.ID).Error)
+
+	require.NotNil(t, found.BedrockKeyConfig)
+	require.NotNil(t, found.BedrockKeyConfig.Endpoints)
+	require.NotNil(t, found.BedrockKeyConfig.Endpoints.Runtime)
+	assert.Equal(t, runtimeHost, found.BedrockKeyConfig.Endpoints.Runtime.GetValue())
+	// Services the user left blank must stay unset so the public regional host is used.
+	assert.Nil(t, found.BedrockKeyConfig.Endpoints.ControlPlane)
+	assert.Nil(t, found.BedrockKeyConfig.Endpoints.S3)
+
+	require.NotNil(t, found.BedrockMantleKeyConfig)
+	require.NotNil(t, found.BedrockMantleKeyConfig.Endpoints)
+	require.NotNil(t, found.BedrockMantleKeyConfig.Endpoints.Mantle)
+	assert.Equal(t, mantleHost, found.BedrockMantleKeyConfig.Endpoints.Mantle.GetValue())
+}
+
+// TestTableKey_BedrockEndpointsCleared_RoundTrip verifies clearing the endpoints on an existing
+// key wipes the column, so a key edited back to the public endpoints stops dialling the VPCE.
+func TestTableKey_BedrockEndpointsCleared_RoundTrip(t *testing.T) {
+	db := setupTestDB(t)
+
+	key := &TableKey{
+		Name:       "bedrock-vpce-cleared-key",
+		ProviderID: 1,
+		Provider:   "bedrock",
+		KeyID:      "bedrock-vpce-cleared-uuid",
+		Value:      *schemas.NewSecretVar(""),
+		BedrockKeyConfig: &schemas.BedrockKeyConfig{
+			AccessKey: *schemas.NewSecretVar("AKIA-VPCE"),
+			SecretKey: *schemas.NewSecretVar("wJalr-VPCE"),
+			Region:    schemas.NewSecretVar("eu-west-2"),
+			Endpoints: &schemas.BedrockEndpoints{
+				Runtime: schemas.NewSecretVar("vpce-0abc123-x1y2z3.bedrock-runtime.eu-west-2.vpce.amazonaws.com"),
+			},
+		},
+	}
+	require.NoError(t, db.Create(key).Error)
+
+	key.BedrockKeyConfig.Endpoints = nil
+	require.NoError(t, db.Save(key).Error)
+
+	var found TableKey
+	require.NoError(t, db.First(&found, key.ID).Error)
+	require.NotNil(t, found.BedrockKeyConfig)
+	assert.Nil(t, found.BedrockKeyConfig.Endpoints)
+	assert.Equal(t, "eu-west-2", found.BedrockKeyConfig.Region.GetValue())
+}
+
 // ============================================================================
 // MCP — edge cases for connection string / headers combinations
 // ============================================================================
@@ -958,8 +1400,6 @@ func TestTableOauthConfig_UpdatePreservesDecryption(t *testing.T) {
 		ID:           "oauth-cfg-update",
 		ClientSecret: schemas.NewSecretVar("original-secret"),
 		RedirectURI:  "https://example.com/callback",
-		State:        "csrf-update",
-		ExpiresAt:    time.Now().Add(15 * time.Minute),
 	}
 	require.NoError(t, db.Create(config).Error)
 
@@ -1028,7 +1468,6 @@ func TestTablePlugin_UpdatePreservesDecryption(t *testing.T) {
 	plugin := &TablePlugin{
 		Name:    "update-plugin",
 		Enabled: true,
-		Version: 1,
 		Config:  map[string]any{"key": "original-secret"},
 	}
 	require.NoError(t, db.Create(plugin).Error)
@@ -1416,11 +1855,8 @@ func TestTableOauthConfig_EncryptionDisabled_StoresPlaintext(t *testing.T) {
 	cfg := &TableOauthConfig{
 		ID:           "cfg-dis-1",
 		ClientSecret: schemas.NewSecretVar("client-secret-plain"),
-		CodeVerifier: "verifier-plain",
 		RedirectURI:  "https://example.com/cb",
-		State:        "csrf-state",
 		Status:       "pending",
-		ExpiresAt:    time.Now().Add(time.Hour),
 	}
 
 	require.NoError(t, db.Create(cfg).Error)
@@ -1430,12 +1866,39 @@ func TestTableOauthConfig_EncryptionDisabled_StoresPlaintext(t *testing.T) {
 	db.Table("oauth_configs").Where("id = ?", "cfg-dis-1").Take(&raw)
 	assert.Equal(t, "plain_text", raw["encryption_status"])
 	assert.Equal(t, "client-secret-plain", raw["client_secret"])
-	assert.Equal(t, "verifier-plain", raw["code_verifier"])
 
 	// GORM read should return same plaintext
 	var found TableOauthConfig
 	require.NoError(t, db.Where("id = ?", "cfg-dis-1").First(&found).Error)
 	assert.Equal(t, "client-secret-plain", found.ClientSecret.GetValue())
+}
+
+func TestTableMCPOauthFlow_EncryptionDisabled_StoresPlaintext(t *testing.T) {
+	disableEncryption(t)
+	db := setupTestDB(t)
+
+	flow := &TableMCPOauthFlow{
+		ID:            "flow-dis-1",
+		MCPClientID:   "mcp-1",
+		OauthConfigID: "oauth-cfg-1",
+		State:         "csrf-state",
+		CodeVerifier:  "verifier-plain",
+		FlowMode:      "admin",
+		Status:        "pending",
+		ExpiresAt:     time.Now().Add(time.Hour),
+	}
+
+	require.NoError(t, db.Create(flow).Error)
+
+	// Raw DB should have plaintext
+	var raw map[string]any
+	db.Table("mcp_oauth_flows").Where("id = ?", "flow-dis-1").Take(&raw)
+	assert.Equal(t, "plain_text", raw["encryption_status"])
+	assert.Equal(t, "verifier-plain", raw["code_verifier"])
+
+	// GORM read should return same plaintext
+	var found TableMCPOauthFlow
+	require.NoError(t, db.Where("id = ?", "flow-dis-1").First(&found).Error)
 	assert.Equal(t, "verifier-plain", found.CodeVerifier)
 }
 
@@ -1500,7 +1963,6 @@ func TestTablePlugin_EncryptionDisabled_StoresPlaintext(t *testing.T) {
 	plugin := &TablePlugin{
 		Name:    "disabled-plugin",
 		Enabled: true,
-		Version: 1,
 		Config:  map[string]any{"api_key": "plugin-secret"},
 	}
 
@@ -1925,6 +2387,32 @@ func TestTableKey_SGLUnresolvedSecretVar_RoundTrip(t *testing.T) {
 	require.NotNil(t, found.SGLKeyConfig, "SGLKeyConfig was wiped on reload")
 	assert.Equal(t, "env.FAKE_SGL_URL_FOR_TEST", found.SGLKeyConfig.URL.GetRawRef())
 	assert.True(t, found.SGLKeyConfig.URL.IsFromSecret())
+}
+
+func TestTableKey_CloudflareUnresolvedSecretVar_RoundTrip(t *testing.T) {
+	require.NoError(t, os.Unsetenv("FAKE_CLOUDFLARE_ACCOUNT_ID_FOR_TEST"))
+
+	db := setupTestDB(t)
+
+	key := &TableKey{
+		Name:       "cloudflare-unresolved-env",
+		ProviderID: 1,
+		Provider:   "cloudflare",
+		KeyID:      "cloudflare-env-uuid-1",
+		Value:      *schemas.NewSecretVar("cf-token"),
+		CloudflareKeyConfig: &schemas.CloudflareKeyConfig{
+			AccountID: *schemas.NewSecretVar("env.FAKE_CLOUDFLARE_ACCOUNT_ID_FOR_TEST"),
+		},
+	}
+
+	require.NoError(t, db.Create(key).Error)
+
+	var found TableKey
+	require.NoError(t, db.First(&found, key.ID).Error)
+
+	require.NotNil(t, found.CloudflareKeyConfig, "CloudflareKeyConfig was wiped on reload")
+	assert.Equal(t, "env.FAKE_CLOUDFLARE_ACCOUNT_ID_FOR_TEST", found.CloudflareKeyConfig.AccountID.GetRawRef())
+	assert.True(t, found.CloudflareKeyConfig.AccountID.IsFromSecret())
 }
 
 // TestTableKey_VertexPlainValue_RoundTrip is a sanity check ensuring that plain

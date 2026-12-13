@@ -6,7 +6,7 @@ import (
 
 	"github.com/bytedance/sonic"
 	"github.com/neria-cloud/meridian-base/core/schemas"
-	bfws "github.com/neria-cloud/meridian-base/transports/bifrost-http/websocket"
+	bfws "github.com/neria-cloud/meridian-base/transports/v2/bifrost-http/websocket"
 )
 
 type realtimeTurnSource string

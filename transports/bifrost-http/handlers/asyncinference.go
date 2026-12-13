@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"strconv"
@@ -9,7 +10,7 @@ import (
 	meridian "github.com/neria-cloud/meridian-base/core"
 	"github.com/neria-cloud/meridian-base/core/schemas"
 	"github.com/neria-cloud/meridian-base/framework/logstore"
-	"github.com/neria-cloud/meridian-base/transports/bifrost-http/lib"
+	"github.com/neria-cloud/meridian-base/transports/v2/bifrost-http/lib"
 	"github.com/valyala/fasthttp"
 )
 
@@ -398,6 +399,9 @@ func (h *AsyncHandler) asyncImageVariation(ctx *fasthttp.RequestCtx) {
 		SendError(ctx, fasthttp.StatusBadRequest, err.Error())
 		return
 	}
+	// RawRequestBody may alias fasthttp's pooled body buffer, which the next request
+	// on this connection reuses; the job runs after the 202 is sent, so detach it.
+	bifrostReq.RawRequestBody = bytes.Clone(bifrostReq.RawRequestBody)
 
 	bifrostCtx, cancel := lib.ConvertToBifrostContext(ctx, h.handlerStore)
 	if bifrostCtx == nil {

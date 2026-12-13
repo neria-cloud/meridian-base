@@ -4,11 +4,13 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/fasthttp/router"
 	"github.com/neria-cloud/meridian-base/core/schemas"
 	"github.com/neria-cloud/meridian-base/framework/configstore"
-	"github.com/neria-cloud/meridian-base/transports/bifrost-http/lib"
+	configtables "github.com/neria-cloud/meridian-base/framework/configstore/tables"
+	"github.com/neria-cloud/meridian-base/transports/v2/bifrost-http/lib"
 	"github.com/valyala/fasthttp"
 )
 
@@ -43,6 +45,9 @@ type oauth2SessionsListResponse struct {
 	TotalCount int                            `json:"total_count"`
 	Limit      int                            `json:"limit"`
 	Offset     int                            `json:"offset"`
+	// AccessTokenTTL is the configured access token lifetime in seconds, so the
+	// page can estimate expiry without reading settings it may not have access to.
+	AccessTokenTTL int `json:"access_token_ttl"`
 }
 
 // oauth2SessionsListQuery is the parsed query string for GET /api/oauth2/sessions.
@@ -50,10 +55,12 @@ type oauth2SessionsListResponse struct {
 // substring matched against the client name/id and the bound identity.
 // Limit/Offset paginate the filtered result.
 type oauth2SessionsListQuery struct {
-	Search string
-	Modes  []string
-	Limit  int
-	Offset int
+	Search        string
+	Modes         []string
+	VirtualKeyIDs []string
+	UserIDs       []string
+	Limit         int
+	Offset        int
 }
 
 // parseOAuth2SessionsListQuery extracts pagination + filter params from the
@@ -75,6 +82,8 @@ func parseOAuth2SessionsListQuery(ctx *fasthttp.RequestCtx) (oauth2SessionsListQ
 			return q, false
 		}
 	}
+	q.VirtualKeyIDs = parseCommaSeparated(string(args.Peek("virtual_key_id")))
+	q.UserIDs = parseCommaSeparated(string(args.Peek("user_id")))
 	if s := string(args.Peek("limit")); s != "" {
 		n, err := strconv.Atoi(s)
 		if err != nil {
@@ -120,10 +129,12 @@ func (h *OAuth2SessionsHandler) listSessions(ctx *fasthttp.RequestCtx) {
 		return
 	}
 	sessions, totalCount, err := h.store.ConfigStore.ListOAuth2Sessions(ctx, configstore.OAuth2SessionsQueryParams{
-		Search: q.Search,
-		Modes:  q.Modes,
-		Limit:  q.Limit,
-		Offset: q.Offset,
+		Search:        q.Search,
+		Modes:         q.Modes,
+		VirtualKeyIDs: q.VirtualKeyIDs,
+		UserIDs:       q.UserIDs,
+		Limit:         q.Limit,
+		Offset:        q.Offset,
 	})
 	if err != nil {
 		logger.Error("oauth2 sessions: failed to list sessions: %v", err)
@@ -132,12 +143,22 @@ func (h *OAuth2SessionsHandler) listSessions(ctx *fasthttp.RequestCtx) {
 	}
 
 	SendJSON(ctx, oauth2SessionsListResponse{
-		Sessions:   sessions,
-		Count:      len(sessions),
-		TotalCount: int(totalCount),
-		Limit:      q.Limit,
-		Offset:     q.Offset,
+		Sessions:       sessions,
+		Count:          len(sessions),
+		TotalCount:     int(totalCount),
+		Limit:          q.Limit,
+		Offset:         q.Offset,
+		AccessTokenTTL: accessTokenTTLSeconds(h.store),
 	})
+}
+
+// accessTokenTTLSeconds returns the configured access token lifetime, falling
+// back to the default when unset, matching what token issuance applies.
+func accessTokenTTLSeconds(store *lib.Config) int {
+	if ttl := oauth2ServerCfg(store).AccessTokenTTL; ttl > 0 {
+		return ttl
+	}
+	return configtables.DefaultAccessTokenTTL
 }
 
 // DELETE /api/oauth2/sessions/{id} — revoke a specific downstream grant.
@@ -162,7 +183,8 @@ func (h *OAuth2SessionsHandler) revokeSession(ctx *fasthttp.RequestCtx) {
 	// it, across all modes. This matches the per-user MCP session revoke.
 	// Re-authentication is gated separately to the bound user, because that path
 	// mints credentials under the user's identity; revoke does not.
-	if _, err := h.store.ConfigStore.GetOAuth2SessionByID(ctx, id); err != nil {
+	grant, err := h.store.ConfigStore.GetOAuth2SessionByID(ctx, id)
+	if err != nil {
 		if errors.Is(err, configstore.ErrNotFound) {
 			SendError(ctx, fasthttp.StatusNotFound, "session not found or already revoked")
 			return
@@ -181,5 +203,20 @@ func (h *OAuth2SessionsHandler) revokeSession(ctx *fasthttp.RequestCtx) {
 		SendError(ctx, fasthttp.StatusInternalServerError, "failed to revoke session")
 		return
 	}
+	if grant != nil {
+		logger.Debug(oauth2TokenLogPrefix+" event=family.revoked at=%s reason=session_revoked refresh_token_id=%s client_id=%q",
+			time.Now().UTC().Format(time.RFC3339Nano), id, grant.ClientID)
+	}
+	var before map[string]any
+	targetName := id
+	if grant != nil {
+		targetName = grant.ClientID
+		before = map[string]any{"client_id": grant.ClientID, "bf_mode": grant.BfMode, "scope": grant.Scope}
+		// Session-mode identities are client-asserted session ids, so only user/vk subjects are recorded.
+		if grant.BfMode != "session" {
+			before["bf_sub"] = grant.BfSub
+		}
+	}
+	lib.RecordAuditChange(ctx, "oauth2_session.revoked", "oauth2_session", id, targetName, before, nil)
 	ctx.SetStatusCode(fasthttp.StatusNoContent)
 }

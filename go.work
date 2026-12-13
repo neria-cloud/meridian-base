@@ -1,22 +1,30 @@
-go 1.26.5
+go 1.27.4
 
 use (
 	./core
+	./examples/mcps/apps-server
 	./examples/mcps/auth-demo-server
 	./examples/mcps/edge-case-server
 	./examples/mcps/error-test-server
 	./examples/mcps/go-test-server
 	./examples/mcps/http-no-ping-server
+	./examples/mcps/input-required-server
+	./examples/mcps/instructions-test-server
 	./examples/mcps/mcp-test-client
 	./examples/mcps/oauth-demo-server
 	./examples/mcps/parallel-test-server
+	./examples/mcps/per-user-discovery-server
 	./examples/mcps/remote-test-server
+	./examples/mcps/token-exchange-demo-server
 	./examples/plugins/hello-world
 	./examples/plugins/hello-world-wasm-go
 	./examples/plugins/http-transport-only
 	./examples/plugins/llm-only
 	./examples/plugins/mcp-only
 	./examples/plugins/multi-interface
+	./examples/plugins/realtime-hooks
+	./examples/plugins/secretvar-config
+	./examples/plugins/virtual-key-from-config
 	./examples/webhooks
 	./framework
 	./plugins/compat
@@ -28,17 +36,47 @@ use (
 	./plugins/modelcatalogresolver
 	./plugins/otel
 	./plugins/prompts
+	./plugins/routing
 	./plugins/semanticcache
 	./plugins/telemetry
+	./tests/agentgateway
 	./tests/async
+	./tests/cmd/complexitysuggesteval
 	./tests/cmd/e2eseed
+	./tests/cmd/mcpconsole
 	./tests/cmd/seed
 	./tests/cmd/seedvks
 	./tests/e2e/api/webhook-receiver
 	./tests/e2e/clis
 	./tests/governance
+	./tests/live
+	./tests/realtime
 	./tests/scripts/1millogs
 	./tests/scripts/migration-checker
 	./tests/semanticcache
 	./transports
 )
+
+replace github.com/neria-cloud/meridian-base/core v0.0.0-00010101000000-000000000000 => ./core
+replace github.com/neria-cloud/meridian-base/core v1.15.1 => ./core
+replace github.com/neria-cloud/meridian-base/core v1.17.0 => ./core
+replace github.com/neria-cloud/meridian-base/core v1.7.10 => ./core
+replace github.com/neria-cloud/meridian-base/core v1.7.11 => ./core
+replace github.com/neria-cloud/meridian-base/core v1.8.4 => ./core
+replace github.com/neria-cloud/meridian-base/framework v0.0.0 => ./framework
+replace github.com/neria-cloud/meridian-base/framework v1.12.1 => ./framework
+replace github.com/neria-cloud/meridian-base/framework v1.14.0 => ./framework
+replace github.com/neria-cloud/meridian-base/framework v1.3.16 => ./framework
+replace github.com/neria-cloud/meridian-base/plugins/compat v0.5.8 => ./plugins/compat
+replace github.com/neria-cloud/meridian-base/plugins/governance v1.12.4 => ./plugins/governance
+replace github.com/neria-cloud/meridian-base/plugins/logging v1.13.0 => ./plugins/logging
+replace github.com/neria-cloud/meridian-base/plugins/maxim v1.7.19 => ./plugins/maxim
+replace github.com/neria-cloud/meridian-base/plugins/mocker v1.6.19 => ./plugins/mocker
+replace github.com/neria-cloud/meridian-base/plugins/modelcatalogresolver v1.1.19 => ./plugins/modelcatalogresolver
+replace github.com/neria-cloud/meridian-base/plugins/otel v1.6.9 => ./plugins/otel
+replace github.com/neria-cloud/meridian-base/plugins/prompts v1.1.19 => ./plugins/prompts
+replace github.com/neria-cloud/meridian-base/plugins/routing v0.0.0 => ./plugins/routing
+replace github.com/neria-cloud/meridian-base/plugins/routing v1.4.1 => ./plugins/routing
+replace github.com/neria-cloud/meridian-base/plugins/semanticcache v1.7.9 => ./plugins/semanticcache
+replace github.com/neria-cloud/meridian-base/plugins/telemetry v1.9.9 => ./plugins/telemetry
+replace github.com/neria-cloud/meridian-base/tests/cmd/seed v0.0.0-00010101000000-000000000000 => ./tests/cmd/seed

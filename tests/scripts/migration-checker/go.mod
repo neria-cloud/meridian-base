@@ -1,3 +1,3 @@
 module github.com/neria-cloud/meridian-base/tests/scripts/migration-checker
 
-go 1.26.5
+go 1.27.4
