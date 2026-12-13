@@ -19,6 +19,9 @@ HookName:
     - Inject
     - MarshalConfigForStorage
     - RedactConfig
+    - HTTPTransportResponseHeadersHook
+    - PreA2AHook
+    - PostA2AHook
 
 ContextDetails:
   type: object
@@ -97,7 +100,10 @@ RequestDetails:
       additionalProperties:
         type: string
     body:
-      description: Request body as raw JSON (any JSON value); present only when the body is valid JSON
+      description: |
+        Request body as raw JSON (any JSON value); present only when the body is valid JSON.
+        Absent, with `body_b64`, for multipart requests: the host streams those (core BodySource)
+        and never buffers them for a plugin.
     body_b64:
       type: string
       contentEncoding: base64
@@ -217,6 +223,7 @@ RequestType:
   description: schemas.RequestType; the value names the typed core request/response carried next to it
   enum:
     - list_models
+    - model_retrieve
     - text_completion
     - text_completion_stream
     - chat_completion
@@ -244,6 +251,7 @@ RequestType:
     - video_delete
     - video_list
     - video_remix
+    - video_edit
     - batch_create
     - batch_list
     - batch_retrieve
@@ -270,17 +278,28 @@ RequestType:
     - container_file_content
     - container_file_delete
     - rerank
+    - decisions
     - ocr
     - count_tokens
     - compaction
     - mcp_tool_execution
     - passthrough
     - passthrough_stream
+    - relay
     - unknown
     - websocket_responses
     - realtime
+    - live
+    - live_content
+    - live_sideband
     - ping
     - list_tools
+    - list_resources
+    - list_resource_templates
+    - list_prompts
+    - get_prompt
+    - read_resource
+    - complete
     - chat_tool_call
     - responses_tool_call
     - execute_tool
@@ -291,6 +310,12 @@ MCPRequestType:
   enum:
     - ping
     - list_tools
+    - list_resources
+    - list_resource_templates
+    - list_prompts
+    - get_prompt
+    - read_resource
+    - complete
     - chat_tool_call
     - responses_tool_call
     - execute_tool
@@ -366,6 +391,106 @@ MCPShortCircuit:
       $ref: '#/BifrostError'
   additionalProperties: false
 
+HTTPResponseMetadata:
+  type: object
+  description: |
+    schemas.HTTPResponseMetadata: the body-free part of an HTTP response just before the transport
+    commits its headers. `status_code` is informational; `headers` may be added to, replaced or deleted from.
+  required: [status_code, headers]
+  properties:
+    status_code:
+      type: integer
+      format: int32
+      minimum: 0
+    headers:
+      type: object
+      additionalProperties:
+        type: string
+  additionalProperties: false
+
+A2ARequestType:
+  type: string
+  description: schemas.A2ARequestType
+  enum:
+    - get_agent_card
+    - get_extended_agent_card
+    - send_message
+    - send_streaming_message
+    - get_task
+    - list_tasks
+    - cancel_task
+    - subscribe_to_task
+    - create_task_push_config
+    - get_task_push_config
+    - list_task_push_configs
+    - delete_task_push_config
+    - push_notification
+    - push_delivery
+
+A2ARequest:
+  type: object
+  description: |
+    An A2A request: schemas.BifrostA2ARequest with its embedded typed request flattened. Properties are
+    the snake_case names of the Go fields; `request_body` is the raw JSON-RPC body when the host has it.
+  required: [request_type, agent_name]
+  properties:
+    request_type:
+      $ref: '#/A2ARequestType'
+    agent_name:
+      type: string
+    request_body:
+      type: string
+    message_id: {type: string}
+    context_id: {type: string}
+    task_id: {type: string}
+    push_config_id: {type: string}
+    delivery_id: {type: string}
+    attempt_id: {type: string}
+  additionalProperties: false
+
+A2AResponse:
+  type: object
+  description: |
+    An A2A response: schemas.BifrostA2AResponse with its embedded typed response flattened;
+    `request_type`, `agent_name`, `latency` and `upstream_latency` come from its extra fields
+    (schemas.BifrostA2AResponseExtraFields).
+  properties:
+    request_type:
+      $ref: '#/A2ARequestType'
+    agent_name:
+      type: string
+    latency:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Total latency in milliseconds
+    upstream_latency:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Time blocked on upstream agent sockets in milliseconds; absent when unknown
+    response_body:
+      type: string
+    task_id: {type: string}
+    context_id: {type: string}
+    message_id: {type: string}
+    state: {type: string}
+    count: {type: integer, format: int32, minimum: 0}
+    push_config_id: {type: string}
+    delivery_id: {type: string}
+    attempt_id: {type: string}
+  additionalProperties: false
+
+A2AShortCircuit:
+  type: object
+  description: Mirrors schemas.A2APluginShortCircuit
+  properties:
+    response:
+      $ref: '#/A2AResponse'
+    error:
+      $ref: '#/BifrostError'
+  additionalProperties: false
+
 MCPConnectRequest:
   type: object
   description: schemas.BifrostMCPConnectRequest (untagged in Go; snake_case of the Go field names)
@@ -418,6 +543,49 @@ Span:
       type: array
       items:
         $ref: '#/SpanEvent'
+    enrichment:
+      $ref: '#/SpanEnrichment'
+  additionalProperties: false
+
+SpanEnrichment:
+  type: object
+  description: |
+    schemas.SpanEnrichment: governance and identity dimensions the host read off the request
+    context. Properties are the snake_case names of the Go fields (the core struct has no JSON tags).
+  properties:
+    virtual_key_id: {type: string}
+    virtual_key_name: {type: string}
+    selected_key_id: {type: string}
+    selected_key_name: {type: string}
+    routing_rule_id: {type: string}
+    routing_rule_name: {type: string}
+    team_id: {type: string}
+    team_name: {type: string}
+    customer_id: {type: string}
+    customer_name: {type: string}
+    business_unit_id: {type: string}
+    business_unit_name: {type: string}
+    project_id: {type: string}
+    project_name: {type: string}
+    prompt_id: {type: string}
+    prompt_name: {type: string}
+    prompt_version: {type: string}
+    user_id: {type: string}
+    user_name: {type: string}
+    user_email: {type: string}
+    app: {type: string}
+    team_ids: {type: array, items: {type: string}}
+    team_names: {type: array, items: {type: string}}
+    customer_ids: {type: array, items: {type: string}}
+    customer_names: {type: array, items: {type: string}}
+    business_unit_ids: {type: array, items: {type: string}}
+    business_unit_names: {type: array, items: {type: string}}
+    routing_engines_used: {type: array, items: {type: string}}
+    complexity_tier: {type: string}
+    complexity_mechanism: {type: string}
+    complexity_score: {type: number}
+    retries: {type: integer, format: int32, minimum: 0}
+    fallback_index: {type: integer, format: int32, minimum: 0}
   additionalProperties: false
 
 SpanEvent:

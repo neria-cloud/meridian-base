@@ -73,6 +73,34 @@ HTTPTransportPostHookResponse:
         present, independent of this flag.
   additionalProperties: false
 
+HTTPTransportResponseHeadersHookRequest:
+  type: object
+  description: Input of HTTPTransportResponseHeadersHook, called once right before the response headers commit
+  required: [ctx, request, response]
+  properties:
+    ctx:
+      $ref: './common.yaml#/ContextDetails'
+    request:
+      $ref: './common.yaml#/RequestDetails'
+    response:
+      $ref: './common.yaml#/HTTPResponseMetadata'
+  additionalProperties: false
+
+HTTPTransportResponseHeadersHookResponse:
+  type: object
+  properties:
+    response:
+      $ref: './common.yaml#/HTTPResponseMetadata'
+    error:
+      $ref: './common.yaml#/HookError'
+    ctx:
+      $ref: './common.yaml#/ContextDelta'
+    body_changed:
+      type: boolean
+      default: false
+      description: false = keep the host's headers; true = `response.headers` replaces them (absent = no headers)
+  additionalProperties: false
+
 HTTPTransportStreamChunkHookRequest:
   type: object
   required: [ctx, request, chunk]

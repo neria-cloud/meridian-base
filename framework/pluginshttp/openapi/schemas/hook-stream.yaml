@@ -36,6 +36,9 @@ HookStreamRequest:
         - Inject
         - MarshalConfigForStorage
         - RedactConfig
+        - HTTPTransportResponseHeadersHook
+        - PreA2AHook
+        - PostA2AHook
     capabilities:
       $ref: './lifecycle.yaml#/CapabilitiesRequest'
     init:
@@ -72,6 +75,12 @@ HookStreamRequest:
       $ref: './config.yaml#/ConfigMapRequest'
     redact_config:
       $ref: './config.yaml#/ConfigMapRequest'
+    http_transport_response_headers_hook:
+      $ref: './http-transport.yaml#/HTTPTransportResponseHeadersHookRequest'
+    pre_a2a_hook:
+      $ref: './a2a.yaml#/PreA2AHookRequest'
+    post_a2a_hook:
+      $ref: './a2a.yaml#/PostA2AHookRequest'
   additionalProperties: false
   oneOf:
     - required: [capabilities]
@@ -92,6 +101,9 @@ HookStreamRequest:
     - required: [inject]
     - required: [marshal_config_for_storage]
     - required: [redact_config]
+    - required: [http_transport_response_headers_hook]
+    - required: [pre_a2a_hook]
+    - required: [post_a2a_hook]
 
 HookStreamResponse:
   type: object
@@ -148,6 +160,12 @@ HookStreamResponse:
       $ref: './config.yaml#/ConfigMapResponse'
     redact_config:
       $ref: './config.yaml#/ConfigMapResponse'
+    http_transport_response_headers_hook:
+      $ref: './http-transport.yaml#/HTTPTransportResponseHeadersHookResponse'
+    pre_a2a_hook:
+      $ref: './a2a.yaml#/PreA2AHookResponse'
+    post_a2a_hook:
+      $ref: './a2a.yaml#/PostA2AHookResponse'
   additionalProperties: false
   oneOf:
     - required: [transport_error]
@@ -169,3 +187,6 @@ HookStreamResponse:
     - required: [inject]
     - required: [marshal_config_for_storage]
     - required: [redact_config]
+    - required: [http_transport_response_headers_hook]
+    - required: [pre_a2a_hook]
+    - required: [post_a2a_hook]

@@ -48,7 +48,7 @@ func RunPassthroughExtraParamsTest(t *testing.T, client *meridian.Bifrost, ctx c
 				CreateBasicChatMessage("Say hello in one word"),
 			},
 			Params: &schemas.ChatParameters{
-				MaxCompletionTokens: meridian.Ptr(10),
+				MaxCompletionTokens: meridian.Ptr(16), // Perplexity rejects max_tokens below 16
 				// Set extraParams with custom_param and nested structure
 				ExtraParams: map[string]interface{}{
 					"custom_param": "test_value_123",

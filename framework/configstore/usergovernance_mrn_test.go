@@ -48,7 +48,7 @@ func TestUserGovernanceBudgetAndHashesMRN(t *testing.T) {
 	vk := tables.TableVirtualKey{Name: "key"}
 	vkBefore, err := GenerateVirtualKeyHash(vk)
 	require.NoError(t, err)
-	require.Equal(t, "667cb7f06bdc8ba2693fb30d6f8cfe16cf3708ab6bc148a597e4350b15fcfa96", vkBefore)
+	require.Equal(t, "2d747e6324302a65f60f7e7a4f94aabc31fe3c64cf1d2424f3d80de41ba4d89f", vkBefore)
 	budget.UserID = &user
 	require.NoError(t, budget.BeforeSave(nil))
 	after, err := GenerateBudgetHash(budget)

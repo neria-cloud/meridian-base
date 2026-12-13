@@ -36,6 +36,8 @@ func TestUserGovernanceLoaderMRN(t *testing.T) {
 			require.NoError(t, store.CreateVirtualKey(ctx, &vk))
 			model := tables.TableModelConfig{ID: modelID, ModelName: "*", Scope: "virtual_key", ScopeID: &vkID}
 			require.NoError(t, store.CreateModelConfig(ctx, &model))
+			perModel := tables.TableModelConfig{ID: "user-model-specific", ModelName: "gpt-4o", Scope: "virtual_key", ScopeID: &vkID}
+			require.NoError(t, store.CreateModelConfig(ctx, &perModel))
 			for _, b := range []tables.TableBudget{
 				{ID: "user-budget", UserID: &userID, MaxLimit: 10, ResetDuration: "1d"},
 				{ID: "model-budget", ModelConfigID: &modelID, MaxLimit: 10, ResetDuration: "1d"},
@@ -61,6 +63,7 @@ func TestUserGovernanceLoaderMRN(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, protected.virtualKeys[vkID])
 			require.True(t, protected.modelConfigs[modelID])
+			require.True(t, protected.modelConfigs["user-model-specific"])
 			require.True(t, protected.budgets["user-budget"])
 			require.True(t, protected.budgets["model-budget"])
 			require.True(t, protected.rateLimits["user-rate"])
@@ -69,10 +72,12 @@ func TestUserGovernanceLoaderMRN(t *testing.T) {
 				wantVKs = 1
 			}
 			require.Len(t, config.GovernanceConfig.VirtualKeys, wantVKs)
-			require.Len(t, config.GovernanceConfig.ModelConfigs, 1)
+			var count int64
+			require.Len(t, config.GovernanceConfig.ModelConfigs, 2)
+			require.NoError(t, db.Model(&tables.TableModelConfig{}).Count(&count).Error)
+			require.Equal(t, int64(2), count)
 			require.Len(t, config.GovernanceConfig.Budgets, 2)
 			require.Len(t, config.GovernanceConfig.RateLimits, 1)
-			var count int64
 			require.NoError(t, db.Model(&tables.TableVirtualKey{}).Count(&count).Error)
 			require.Equal(t, int64(wantVKs), count)
 			for _, collision := range []struct {

@@ -48,10 +48,12 @@ const (
 // unit (per-image, per-character, per-second).
 func IsNonTextRequestType(t schemas.RequestType) bool {
 	switch t {
-	case schemas.ImageGenerationRequest, schemas.ImageEditRequest, schemas.ImageVariationRequest,
+	case schemas.ImageGenerationRequest, schemas.ImageGenerationStreamRequest,
+		schemas.ImageEditRequest, schemas.ImageEditStreamRequest, schemas.ImageVariationRequest,
 		schemas.SpeechRequest, schemas.SpeechStreamRequest,
 		schemas.TranscriptionRequest, schemas.TranscriptionStreamRequest,
-		schemas.VideoGenerationRequest, schemas.VideoRemixRequest:
+		schemas.VideoGenerationRequest, schemas.VideoRemixRequest, schemas.VideoEditRequest,
+		schemas.OCRRequest, schemas.DecisionRequest, schemas.LiveRequest, schemas.LiveContentRequest, schemas.LiveSidebandRequest:
 		return true
 	default:
 		return false

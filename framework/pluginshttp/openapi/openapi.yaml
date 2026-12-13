@@ -39,7 +39,7 @@ info:
     All schemas are plain JSON Schema 2020-12 (OpenAPI 3.1). The Go package
     `framework/pluginshttp` of Meridian is generated from this document
     (`bifrost-prep genspec`) and is the client-side view of the same contract.
-  version: 1.1.0
+  version: 1.2.0
   contact:
     name: Neria Cloud
     url: https://neria.cloud/meridian
@@ -66,6 +66,8 @@ tags:
     description: Hooks around MCP calls (Meridian MCPPlugin interface)
   - name: MCPConnectionPlugin
     description: Hooks around MCP Connect (Meridian MCPConnectionPlugin interface)
+  - name: A2APlugin
+    description: Hooks around agent-to-agent calls (Meridian A2APlugin interface)
   - name: ObservabilityPlugin
     description: Trace injection (Meridian ObservabilityPlugin interface)
   - name: ConfigMarshallerPlugin
@@ -97,6 +99,8 @@ paths:
     $ref: './paths/http-transport.yaml#/http-transport-post-hook'
   /api/meridian/plugin/v1/httptransportstreamchunkhook:
     $ref: './paths/http-transport.yaml#/http-transport-stream-chunk-hook'
+  /api/meridian/plugin/v1/httptransportresponseheadershook:
+    $ref: './paths/http-transport.yaml#/http-transport-response-headers-hook'
 
   # ==================== LLMPlugin ====================
   /api/meridian/plugin/v1/prerequesthook:
@@ -115,6 +119,12 @@ paths:
     $ref: './paths/mcp.yaml#/pre-mcp-connection-hook'
   /api/meridian/plugin/v1/postmcpconnectionhook:
     $ref: './paths/mcp.yaml#/post-mcp-connection-hook'
+
+  # ==================== A2APlugin ====================
+  /api/meridian/plugin/v1/prea2ahook:
+    $ref: './paths/a2a.yaml#/pre-a2a-hook'
+  /api/meridian/plugin/v1/posta2ahook:
+    $ref: './paths/a2a.yaml#/post-a2a-hook'
 
   # ==================== ObservabilityPlugin ====================
   /api/meridian/plugin/v1/inject:
@@ -179,6 +189,18 @@ components:
       $ref: './schemas/common.yaml#/MCPConnectRequest'
     MCPConnectResponse:
       $ref: './schemas/common.yaml#/MCPConnectResponse'
+    HTTPResponseMetadata:
+      $ref: './schemas/common.yaml#/HTTPResponseMetadata'
+    A2ARequestType:
+      $ref: './schemas/common.yaml#/A2ARequestType'
+    A2ARequest:
+      $ref: './schemas/common.yaml#/A2ARequest'
+    A2AResponse:
+      $ref: './schemas/common.yaml#/A2AResponse'
+    A2AShortCircuit:
+      $ref: './schemas/common.yaml#/A2AShortCircuit'
+    SpanEnrichment:
+      $ref: './schemas/common.yaml#/SpanEnrichment'
     Span:
       $ref: './schemas/common.yaml#/Span'
     SpanEvent:
@@ -233,6 +255,10 @@ components:
       $ref: './schemas/http-transport.yaml#/HTTPTransportStreamChunkHookRequest'
     HTTPTransportStreamChunkHookResponse:
       $ref: './schemas/http-transport.yaml#/HTTPTransportStreamChunkHookResponse'
+    HTTPTransportResponseHeadersHookRequest:
+      $ref: './schemas/http-transport.yaml#/HTTPTransportResponseHeadersHookRequest'
+    HTTPTransportResponseHeadersHookResponse:
+      $ref: './schemas/http-transport.yaml#/HTTPTransportResponseHeadersHookResponse'
 
     # ---- LLMPlugin ----
     PreRequestHookRequest:
@@ -265,6 +291,16 @@ components:
       $ref: './schemas/mcp.yaml#/PostMCPConnectionHookRequest'
     PostMCPConnectionHookResponse:
       $ref: './schemas/mcp.yaml#/PostMCPConnectionHookResponse'
+
+    # ---- A2APlugin ----
+    PreA2AHookRequest:
+      $ref: './schemas/a2a.yaml#/PreA2AHookRequest'
+    PreA2AHookResponse:
+      $ref: './schemas/a2a.yaml#/PreA2AHookResponse'
+    PostA2AHookRequest:
+      $ref: './schemas/a2a.yaml#/PostA2AHookRequest'
+    PostA2AHookResponse:
+      $ref: './schemas/a2a.yaml#/PostA2AHookResponse'
 
     # ---- ObservabilityPlugin ----
     InjectRequest:

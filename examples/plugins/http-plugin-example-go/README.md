@@ -20,6 +20,10 @@ Contract: `framework/pluginshttp/openapi/openapi.yaml` (paths under `/api/meridi
 | `GET /status` | name, version, protocol, hooks, uptime, call counters |
 | `GET /hookstream` | WebSocket; one `HookStreamRequest` frame in, one `HookStreamResponse` out |
 
+The API also defines `HTTPTransportResponseHeadersHook`, `PreA2AHook` and `PostA2AHook`, and the
+`consumes_overhead_spans` / `consumes_raw_payloads` capability flags. The example implements none of
+them: it does not list them in `hooks` and leaves both flags false, so the host never calls them.
+
 ## Build and run
 
 ```sh

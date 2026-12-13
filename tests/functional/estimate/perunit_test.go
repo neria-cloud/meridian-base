@@ -26,11 +26,12 @@ func TestPerUnit_Image(t *testing.T) {
 		req  *schemas.BifrostRequest
 		want float64
 	}{
-		{"single base", fixtures.Image(openai, "img", 1, "256x256", ""), 0.04},
-		{"three base", fixtures.Image(openai, "img", 3, "256x256", ""), 0.12},
-		{"size tier", fixtures.Image(openai, "img", 1, "1024x1024", ""), 0.08},
+		{"single base", fixtures.Image(openai, "img", 1, "256x256", "low"), 0.04},
+		{"three base", fixtures.Image(openai, "img", 3, "256x256", "low"), 0.12},
+		{"size tier", fixtures.Image(openai, "img", 1, "1024x1024", "low"), 0.08},
 		{"quality wins", fixtures.Image(openai, "img", 2, "1024x1024", "high"), 0.32},
-		{"params nil defaults to one image", fixtures.Image(openai, "img", 0, "", ""), 0.04},
+		{"no quality prices the worst quality", fixtures.Image(openai, "img", 3, "256x256", ""), 0.48},
+		{"params nil defaults to one image at the worst quality", fixtures.Image(openai, "img", 0, "", ""), 0.16},
 		{"edit", fixtures.ImageEdit(openai, "img", 2, "high"), 0.32},
 	}
 	for _, c := range cases {

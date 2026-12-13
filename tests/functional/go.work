@@ -1,4 +1,4 @@
-go 1.26.5
+go 1.27.4
 
 use .
 
@@ -8,3 +8,7 @@ use .
 replace github.com/neria-cloud/meridian-base/core => ../../core
 
 replace github.com/neria-cloud/meridian-base/framework => ../../framework
+
+// core and framework replace mcp-go in their go.mod; a dependency's replace is
+// ignored, so the workspace repeats it.
+replace github.com/mark3labs/mcp-go => github.com/maximhq/mcp-go v0.0.0-20261102181017-b7da3bc145a1

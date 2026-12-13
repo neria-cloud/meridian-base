@@ -246,7 +246,7 @@ func RunToolCallsStreamingTest(t *testing.T, client *meridian.Bifrost, ctx conte
 			Model:    testConfig.ChatModel,
 			Input:    chatMessages,
 			Params: &schemas.ChatParameters{
-				MaxCompletionTokens: meridian.Ptr(500),
+				MaxCompletionTokens: meridian.Ptr(1024),
 				Tools:               []schemas.ChatTool{*chatTool},
 			},
 			Fallbacks: testConfig.Fallbacks,

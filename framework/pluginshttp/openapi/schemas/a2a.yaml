@@ -1,0 +1,58 @@
+# A2APlugin messages. Same reply conventions as the MCP messages
+# (body_changed governs the payload; ctx/error always apply).
+
+PreA2AHookRequest:
+  type: object
+  required: [ctx, request]
+  properties:
+    ctx:
+      $ref: './common.yaml#/ContextDetails'
+    request:
+      $ref: './common.yaml#/A2ARequest'
+  additionalProperties: false
+
+PreA2AHookResponse:
+  type: object
+  properties:
+    request:
+      $ref: './common.yaml#/A2ARequest'
+    short_circuit:
+      $ref: './common.yaml#/A2AShortCircuit'
+    error:
+      $ref: './common.yaml#/HookError'
+    ctx:
+      $ref: './common.yaml#/ContextDelta'
+    body_changed:
+      type: boolean
+      default: false
+      description: false = keep the host's request (payload not decoded); true = `request` replaces it
+  additionalProperties: false
+
+PostA2AHookRequest:
+  type: object
+  required: [ctx]
+  properties:
+    ctx:
+      $ref: './common.yaml#/ContextDetails'
+    response:
+      $ref: './common.yaml#/A2AResponse'
+    error:
+      $ref: './common.yaml#/BifrostError'
+  additionalProperties: false
+
+PostA2AHookResponse:
+  type: object
+  properties:
+    response:
+      $ref: './common.yaml#/A2AResponse'
+    plugin_error:
+      $ref: './common.yaml#/BifrostError'
+    error:
+      $ref: './common.yaml#/HookError'
+    ctx:
+      $ref: './common.yaml#/ContextDelta'
+    body_changed:
+      type: boolean
+      default: false
+      description: false = keep the host's response and error; true = both are replaced by this reply (absent = nil)
+  additionalProperties: false

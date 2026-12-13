@@ -38,7 +38,7 @@ func TestOverrides_OnTier2(t *testing.T) {
 	vk := fixtures.Override("vk", modelcatalog.ScopeKindVirtualKey, "img", schemas.ImageGenerationRequest, map[string]any{"output_cost_per_image": 0.40})
 	vk.VirtualKeyID = fixtures.Ptr("vk-a")
 	fixtures.WithOverrides(t, mc, vk)
-	req := fixtures.Image(openai, "img", 2, "256x256", "")
+	req := fixtures.Image(openai, "img", 2, "256x256", "low")
 	assert.InDelta(t, 0.80, mc.EstimateMaxCost(req, "openai", "img", &modelcatalog.PricingLookupScopes{VirtualKeyID: "vk-a", Provider: "openai"}, none).Cost, 1e-9)
 	assert.InDelta(t, 0.08, mc.EstimateMaxCost(req, "openai", "img", &modelcatalog.PricingLookupScopes{VirtualKeyID: "vk-b", Provider: "openai"}, none).Cost, 1e-9)
 }

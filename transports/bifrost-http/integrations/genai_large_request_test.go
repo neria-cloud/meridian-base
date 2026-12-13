@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/neria-cloud/meridian-base/core/schemas"
-	"github.com/neria-cloud/meridian-base/transports/bifrost-http/lib"
+	"github.com/neria-cloud/meridian-base/transports/v2/bifrost-http/lib"
 	"github.com/valyala/fasthttp"
 )
 

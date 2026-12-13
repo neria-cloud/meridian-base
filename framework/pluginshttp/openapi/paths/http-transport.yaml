@@ -107,3 +107,29 @@ http-transport-stream-chunk-hook:
         $ref: '../openapi.yaml#/components/responses/TransportError'
       '500':
         $ref: '../openapi.yaml#/components/responses/TransportError'
+
+http-transport-response-headers-hook:
+  post:
+    operationId: HTTPTransportResponseHeadersHook
+    x-meridian-hook: HTTPTransportResponseHeadersHook
+    summary: Edit the response headers before they commit
+    description: Called once per response, streaming or not, right before the transport commits the status line and headers. May add, replace or delete headers.
+    tags:
+    - HTTPTransportPlugin
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/http-transport.yaml#/HTTPTransportResponseHeadersHookRequest'
+    responses:
+      '200':
+        description: The call ran; hook-level errors are inside the message
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/http-transport.yaml#/HTTPTransportResponseHeadersHookResponse'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/TransportError'
+      '500':
+        $ref: '../openapi.yaml#/components/responses/TransportError'

@@ -9,6 +9,8 @@ const (
 	SourcePricing         SourceKind = "pricing"
 	SourceModelParameters SourceKind = "model_parameters"
 	SourceMCPLibrary      SourceKind = "mcp_library"
+	SourceOpenAPISpec     SourceKind = "openapi_spec" // spec of the gateway's own /v1/mcp server; the configured URL is the spec source
+	SourceRSSFeed         SourceKind = "rss_feed"     // one news feed; the configured URL is the feed URL
 )
 
 // SourceResolver maps the configured URL of a dataset to the URL to fetch; "" skips the dataset.

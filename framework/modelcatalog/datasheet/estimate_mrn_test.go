@@ -82,10 +82,25 @@ func TestEstimateMaxCost_ImageGen_ParamsNil(t *testing.T) {
 	s.SeedPricingForTest("test-img", "openai", schemas.ImageGenerationRequest, imageRow(0.01, 0.04, 0.16))
 	req := &schemas.BifrostRequest{RequestType: schemas.ImageGenerationRequest,
 		ImageGenerationRequest: &schemas.BifrostImageGenerationRequest{Provider: schemas.OpenAI, Model: "test-img"}}
-	// n=1, quality "auto": the sheet has only low/medium/high, so no rate applies.
+	// n=1, no quality: every candidate quality is priced and high bounds the reservation.
 	est := s.EstimateMaxCost(req, "openai", "test-img", nil, EstimateOptions{})
-	assert.Equal(t, EstimateZero, est.Source)
-	assert.Equal(t, 0.0, est.Cost)
+	assert.Equal(t, EstimatePerUnit, est.Source)
+	assert.InDelta(t, 0.16, est.Cost, 1e-9)
+	assert.InDelta(t, 0.16, s.EstimateMaxCost(imageReq("test-img", 1, "1024x1024", ""), "openai", "test-img", nil, EstimateOptions{}).Cost, 1e-9)
+	assert.InDelta(t, 0.02, s.EstimateMaxCost(imageReq("test-img", 2, "", "low"), "openai", "test-img", nil, EstimateOptions{}).Cost, 1e-9)
+	// size-only rates: a missing size takes the most expensive candidate size
+	sized := configstoreTables.TableModelPricing{Model: "test-img-size", Provider: "openai", Mode: "image_generation",
+		OutputCostPerImage: f64(0.02), OutputCostPerImageAbove1024x1024Pixels: f64(0.05), OutputCostPerImageAbove1536x1024Pixels: f64(0.08)}
+	s.SeedPricingForTest("test-img-size", "openai", schemas.ImageGenerationRequest, sized)
+	assert.InDelta(t, 0.08, s.EstimateMaxCost(imageReq("test-img-size", 1, "", ""), "openai", "test-img-size", nil, EstimateOptions{}).Cost, 1e-9)
+	assert.InDelta(t, 0.05, s.EstimateMaxCost(imageReq("test-img-size", 1, "1024x1024", ""), "openai", "test-img-size", nil, EstimateOptions{}).Cost, 1e-9)
+	// a provider-chosen size is unknown, and tiers above 1536x1024 count
+	big := sized
+	big.Model, big.OutputCostPerImageAbove2048x2048Pixels = "test-img-big", f64(1.00)
+	s.SeedPricingForTest("test-img-big", "openai", schemas.ImageGenerationRequest, big)
+	assert.InDelta(t, 1.00, s.EstimateMaxCost(imageReq("test-img-big", 1, "", ""), "openai", "test-img-big", nil, EstimateOptions{}).Cost, 1e-9)
+	assert.InDelta(t, 1.00, s.EstimateMaxCost(imageReq("test-img-big", 1, "auto", "high"), "openai", "test-img-big", nil, EstimateOptions{}).Cost, 1e-9)
+	assert.InDelta(t, 0.05, s.EstimateMaxCost(imageReq("test-img-big", 1, "1024x1024", "high"), "openai", "test-img-big", nil, EstimateOptions{}).Cost, 1e-9)
 }
 
 func TestEstimateMaxCost_ImageEdit(t *testing.T) {
@@ -148,6 +163,15 @@ func TestEstimateMaxCost_VideoGen_ExplicitSeconds(t *testing.T) {
 	est := s.EstimateMaxCost(videoReq(schemas.OpenAI, "5"), "openai", "test-video", nil, EstimateOptions{})
 	assert.InDelta(t, 0.50, est.Cost, 1e-9)
 	assert.Equal(t, EstimateNone, s.EstimateMaxCost(videoReq(schemas.OpenAI, "zero"), "openai", "test-video", nil, EstimateOptions{}).Source)
+	// requested clips multiply the clip price, capped at maxVideoClips
+	for key, c := range map[string]struct {
+		n    any
+		want float64
+	}{"sampleCount": {3, 1.50}, "numberOfVideos": {9, 2.00}, "other": {7, 0.50}} {
+		req := videoReq(schemas.Gemini, "5")
+		req.VideoGenerationRequest.Params.ExtraParams = map[string]any{key: c.n}
+		assert.InDelta(t, c.want, s.EstimateMaxCost(req, "openai", "test-video", nil, EstimateOptions{}).Cost, 1e-9, key)
+	}
 }
 
 func TestEstimateMaxCost_VideoGen_NoSeconds_OpenAI(t *testing.T) {
@@ -192,6 +216,13 @@ func TestEstimateMaxCost_TextClassReturnsTokens(t *testing.T) {
 	stream := chatReq("gpt-test", nil)
 	stream.RequestType = schemas.ChatCompletionStreamRequest
 	assert.InDelta(t, est.Cost, s.EstimateMaxCost(stream, "openai", "gpt-test", nil, EstimateOptions{}).Cost, 1e-9)
+	// request types without a worst-case model: no estimate even with a priced row
+	for _, rt := range []schemas.RequestType{schemas.OCRRequest, schemas.DecisionRequest, schemas.LiveRequest, schemas.LiveContentRequest, schemas.LiveSidebandRequest} {
+		s.SeedPricingForTest("gpt-test", "openai", rt, chatRow(0.0001, 0.0002, 1000, 500))
+		req := chatReq("gpt-test", nil)
+		req.RequestType = rt
+		assert.Equal(t, Estimate{}, s.EstimateMaxCost(req, "openai", "gpt-test", nil, EstimateOptions{}), string(rt))
+	}
 }
 
 func TestEstimateMaxCost_Tier1_EntryBounds(t *testing.T) {
@@ -299,6 +330,7 @@ func tierRow() configstoreTables.TableModelPricing {
 	row.InputCostPerTokenPriority, row.OutputCostPerTokenPriority = f64(2e-6), f64(4e-6)
 	row.InputCostPerTokenFlex, row.OutputCostPerTokenFlex = f64(5e-7), f64(1e-6)
 	row.InputCostPerTokenFast, row.OutputCostPerTokenFast = f64(6e-6), f64(3e-5)
+	row.InputCostPerTokenUltrafast, row.OutputCostPerTokenUltrafast = f64(4e-6), f64(8e-6)
 	row.InferenceGeoUSMultiplier = f64(1.1)
 	return row
 }
@@ -310,6 +342,7 @@ func TestEstimateMaxCost_Tier1_TierCandidates(t *testing.T) {
 	base := 1000*1e-6 + 100*2e-6
 	priority := 1000*2e-6 + 100*4e-6
 	fast := 1000*6e-6 + 100*3e-5
+	ultrafast := 1000*4e-6 + 100*8e-6
 	tier := func(v schemas.BifrostServiceTier) *schemas.BifrostServiceTier { return &v }
 	cases := []struct {
 		name   string
@@ -322,6 +355,8 @@ func TestEstimateMaxCost_Tier1_TierCandidates(t *testing.T) {
 		{"priority", &schemas.ChatParameters{ServiceTier: tier(schemas.BifrostServiceTierPriority)}, priority, "priority"},
 		{"auto may become priority", &schemas.ChatParameters{ServiceTier: tier(schemas.BifrostServiceTierAuto)}, priority, "priority"},
 		{"flex never exceeds base", &schemas.ChatParameters{ServiceTier: tier(schemas.BifrostServiceTierFlex)}, base, "base"},
+		{"openai fast is priority", &schemas.ChatParameters{ServiceTier: tier(schemas.BifrostServiceTierFast)}, priority, "priority"},
+		{"ultrafast", &schemas.ChatParameters{ServiceTier: tier(schemas.BifrostServiceTierUltrafast)}, ultrafast, "ultrafast"},
 		{"fast", &schemas.ChatParameters{Speed: strp("fast")}, fast, "fast"},
 		{"us geo", &schemas.ChatParameters{InferenceGeo: strp("us")}, base * 1.1, "base+us"},
 		{"priority us geo", &schemas.ChatParameters{ServiceTier: tier(schemas.BifrostServiceTierPriority), InferenceGeo: strp("US")}, priority * 1.1, "priority+us"},
@@ -360,6 +395,43 @@ func TestEstimateMaxCost_Tier1_Surcharges_WebSearch(t *testing.T) {
 	responses := &schemas.BifrostRequest{RequestType: schemas.ResponsesRequest,
 		ResponsesRequest: &schemas.BifrostResponsesRequest{Provider: schemas.OpenAI, Model: "gpt-test", Params: &schemas.ResponsesParameters{Tools: []schemas.ResponsesTool{{Type: schemas.ResponsesToolType("web_search")}}}}}
 	assert.InDelta(t, base+0.01, s.EstimateMaxCost(responses, "openai", "gpt-test", nil, EstimateOptions{}).Cost, 1e-12)
+}
+
+func TestEstimateMaxCost_Tier1_Surcharges_WebSearchPerRequest(t *testing.T) {
+	t.Parallel()
+	s := NewTestStore(nil)
+	row := chatRow(1e-6, 2e-6, 1000, 100)
+	row.SearchContextCostPerQuery = f64(0.01)
+	row.WebSearchCostPerRequest = f64(0.025)
+	s.SeedPricingForTest("gpt-test", "openai", schemas.ChatCompletionRequest, row)
+	est := s.EstimateMaxCost(chatReq("gpt-test", &schemas.ChatParameters{WebSearchOptions: &schemas.ChatWebSearchOptions{}}), "openai", "gpt-test", nil, EstimateOptions{})
+	assert.InDelta(t, 0.025, est.Surcharges, 1e-12)
+}
+
+func TestEstimateMaxCost_VideoGen_ResolutionBands(t *testing.T) {
+	t.Parallel()
+	s := NewTestStore(nil)
+	row := videoRow("openai", 0.10)
+	row.OutputCostPerVideoPerSecond720p, row.OutputCostPerVideoPerSecond1080p = f64(0.30), f64(0.70)
+	s.SeedPricingForTest("test-video", "openai", schemas.VideoGenerationRequest, row)
+	sized := videoReq(schemas.OpenAI, "4")
+	sized.VideoGenerationRequest.Params.Size = "1280x720"
+	assert.InDelta(t, 1.20, s.EstimateMaxCost(sized, "openai", "test-video", nil, EstimateOptions{}).Cost, 1e-9)
+	// Without a size the most expensive band bounds the reservation.
+	assert.InDelta(t, 2.80, s.EstimateMaxCost(videoReq(schemas.OpenAI, "4"), "openai", "test-video", nil, EstimateOptions{}).Cost, 1e-9)
+}
+
+func TestEstimateMaxCost_VideoEdit_UnknownLength(t *testing.T) {
+	t.Parallel()
+	s := NewTestStore(nil)
+	s.SeedPricingForTest("test-video", "openai", schemas.VideoEditRequest, videoRow("openai", 0.10))
+	edit := &schemas.BifrostRequest{RequestType: schemas.VideoEditRequest,
+		VideoEditRequest: &schemas.BifrostVideoEditRequest{Provider: schemas.OpenAI, Model: "test-video"}}
+	assert.Equal(t, Estimate{}, s.EstimateMaxCost(edit, "openai", "test-video", nil, EstimateOptions{}))
+	est := s.EstimateMaxCost(edit, "openai", "test-video", nil, EstimateOptions{VideoSeconds: 6})
+	assert.Equal(t, EstimatePerUnit, est.Source)
+	assert.InDelta(t, 0.60, est.Cost, 1e-9)
+	assert.Equal(t, 6, est.MediaSeconds)
 }
 
 func TestEstimateMaxCost_Tier1_Surcharges_ImageParts(t *testing.T) {

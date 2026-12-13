@@ -28,8 +28,13 @@ func TestInit_ResolvedSources(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = mc.Cleanup() })
 	require.NotNil(t, mc.datasheet.GetPricingEntryForModel("m1", schemas.OpenAI), "pricing comes from the resolved URL")
-	require.NoError(t, mc.runParamsSync(t.Context()), "a skipped dataset is never fetched")
+	ran, err := mc.runParamsSync(t.Context())
+	require.NoError(t, err, "a skipped dataset is never fetched")
+	require.True(t, ran, "a skipped dataset counts as synced, so the sync cycle is marked done")
 	require.Empty(t, resolveMCPLibrarySource(DefaultMCPLibraryURL))
+	n, err := SyncMCPLibrary(t.Context(), "", nil)
+	require.NoError(t, err, "a skipped MCP library is never fetched, whichever path syncs it")
+	require.Zero(t, n)
 }
 
 func TestInit_ToleratesAFailedStartupLoadOnlyWhenResolved(t *testing.T) {

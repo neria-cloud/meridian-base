@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 
 	"github.com/neria-cloud/meridian-base/framework/configstore"
 	"github.com/neria-cloud/meridian-base/framework/configstore/tables"
@@ -171,12 +172,18 @@ func validateUserGovernanceFile(ctx context.Context, config *Config, data *Confi
 	return visit(value, "governance")
 }
 
-func retainUserGovernance[T any](file, current []T, protected map[string]bool, id func(T) string) []T {
-	result := append([]T(nil), file...)
-	for _, row := range current {
-		if protected[id(row)] {
-			result = append(result, row)
-		}
+func (p protectedUserGovernance) protectVirtualKeys(protected map[string]bool) map[string]bool {
+	if len(p.virtualKeys) == 0 {
+		return protected
 	}
-	return result
+	if protected == nil {
+		protected = make(map[string]bool, len(p.virtualKeys))
+	}
+	maps.Copy(protected, p.virtualKeys)
+	return protected
+}
+
+func (p protectedUserGovernance) keepLimits(budgets, rateLimits map[string]bool) {
+	maps.Copy(budgets, p.budgets)
+	maps.Copy(rateLimits, p.rateLimits)
 }

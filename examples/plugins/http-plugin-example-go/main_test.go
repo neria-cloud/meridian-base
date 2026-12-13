@@ -154,6 +154,11 @@ func TestHookStream(t *testing.T) {
 	if !strings.Contains(string(env["capabilities"]), `"stream_supported":true`) {
 		t.Fatalf("capabilities = %v", env)
 	}
+	for _, absent := range []string{"HTTPTransportResponseHeadersHook", "PreA2AHook", "PostA2AHook", `"consumes_overhead_spans":true`, `"consumes_raw_payloads":true`} {
+		if strings.Contains(string(env["capabilities"]), absent) {
+			t.Fatalf("capabilities advertise %s: %s", absent, env["capabilities"])
+		}
+	}
 	env = roundTrip(`{"id":3,"call":"PreLLMHook","pre_llm_hook":` + sample + `}`)
 	if string(env["id"]) != "3" || string(env["call"]) != `"PreLLMHook"` {
 		t.Fatalf("pre_llm_hook envelope = %v", env)

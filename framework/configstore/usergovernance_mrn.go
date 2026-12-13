@@ -10,6 +10,7 @@ import (
 )
 
 func migrationAddUserGovernanceColumns(ctx context.Context, db *gorm.DB, logger schemas.Logger) error {
+	// TODO(not planned): a future upstream rebuild of governance_virtual_keys or governance_budgets without user_id is not re-migrated; bump the migration ID (mrn_add_user_governance_columns_v2) if it happens.
 	const name = "mrn_add_user_governance_columns"
 	logger.Info("[configstore] starting migration %s", name)
 	m := migrator.New(db, migrator.DefaultOptions, []*migrator.Migration{{

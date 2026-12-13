@@ -32,8 +32,8 @@ func validateUserOwnershipUpdate(vk *tables.TableVirtualKey, req *UpdateVirtualK
 	if req.userIDSet && (req.UserID == nil || vk.UserID == nil || *req.UserID != *vk.UserID) {
 		return fmt.Errorf("user_id is immutable")
 	}
-	if vk.UserID != nil && (optionalJSONStringHasValue(req.TeamID) || optionalJSONStringHasValue(req.CustomerID)) {
-		return fmt.Errorf("user_id is exclusive with team_id/customer_id")
+	if vk.UserID != nil && namedVirtualKeyOwners(req) > 0 {
+		return fmt.Errorf("user_id is exclusive with team_id/customer_id/business_unit_id")
 	}
 	return nil
 }

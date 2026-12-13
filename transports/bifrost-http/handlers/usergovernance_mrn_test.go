@@ -41,6 +41,7 @@ func TestUserVirtualKeyHandlersMRN(t *testing.T) {
 		{`{"name":"valid","user_id":"u1"}`, 200},
 		{`{"name":"mixed","user_id":"u1","team_id":"team"}`, 400},
 		{`{"name":"mixed2","user_id":"u1","customer_id":"customer"}`, 400},
+		{`{"name":"mixed3","user_id":"u1","business_unit_id":"unit"}`, 400},
 		{`{"name":"empty","user_id":""}`, 400},
 		{`{"name":"missing","user_id":"missing"}`, 404},
 	} {
@@ -60,7 +61,7 @@ func TestUserVirtualKeyHandlersMRN(t *testing.T) {
 		status int
 	}{
 		{`{}`, 200}, {`{"user_id":"u1"}`, 200}, {`{"user_id":null}`, 400}, {`{"user_id":""}`, 400}, {`{"user_id":"u2"}`, 400},
-		{`{"team_id":"team"}`, 400}, {`{"customer_id":"customer"}`, 400},
+		{`{"team_id":"team"}`, 400}, {`{"customer_id":"customer"}`, 400}, {`{"business_unit_id":"unit"}`, 400},
 	} {
 		var req fasthttp.RequestCtx
 		req.Init(&fasthttp.Request{}, nil, nil)

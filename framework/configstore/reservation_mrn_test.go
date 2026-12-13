@@ -428,7 +428,8 @@ func TestReservationConfig_EnabledAndIsOverride(t *testing.T) {
 }
 
 func TestIsNonTextRequestType(t *testing.T) {
-	for _, rt := range []schemas.RequestType{schemas.ImageGenerationRequest, schemas.SpeechStreamRequest, schemas.TranscriptionRequest, schemas.VideoRemixRequest} {
+	for _, rt := range []schemas.RequestType{schemas.ImageGenerationRequest, schemas.SpeechStreamRequest, schemas.TranscriptionRequest, schemas.VideoRemixRequest, schemas.VideoEditRequest, schemas.ImageEditStreamRequest,
+		schemas.OCRRequest, schemas.DecisionRequest, schemas.LiveRequest, schemas.LiveContentRequest, schemas.LiveSidebandRequest} {
 		if !IsNonTextRequestType(rt) {
 			t.Errorf("%s must be non-text", rt)
 		}

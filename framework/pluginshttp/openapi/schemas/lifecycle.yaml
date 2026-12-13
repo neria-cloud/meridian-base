@@ -24,6 +24,14 @@ CapabilitiesResponse:
     stream_supported:
       type: boolean
       description: True when the plugin serves HookStream
+    consumes_overhead_spans:
+      type: boolean
+      default: false
+      description: True when Inject wants the host's overhead spans (core ObservabilityPlugin.ConsumesOverheadSpans)
+    consumes_raw_payloads:
+      type: boolean
+      default: false
+      description: True when Inject wants raw request/response payloads on spans (core ObservabilityPlugin.ConsumesRawPayloads)
   additionalProperties: false
 
 InitRequest:

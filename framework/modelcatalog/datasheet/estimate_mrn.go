@@ -68,13 +68,26 @@ func (s *Store) EstimateMaxCost(request *schemas.BifrostRequest, provider, model
 	}
 
 	switch rt {
+	case schemas.OCRRequest, schemas.DecisionRequest, schemas.LiveRequest, schemas.LiveContentRequest, schemas.LiveSidebandRequest:
+		// TODO(not planned): no worst-case model for OCR, decisions and live sessions.
+		return Estimate{}
 	case schemas.ImageGenerationRequest, schemas.ImageEditRequest, schemas.ImageVariationRequest,
-		schemas.SpeechRequest, schemas.VideoGenerationRequest, schemas.VideoRemixRequest:
+		schemas.SpeechRequest, schemas.VideoGenerationRequest, schemas.VideoRemixRequest, schemas.VideoEditRequest:
 		in, ok := perUnitInput(request, rt, opts)
 		if !ok {
 			return Estimate{}
 		}
-		cost := s.computeCostFromInput(in, ri, rt, sc)
+		var cost float64
+		if in.imageUsage != nil {
+			if w, h := parseImageDimensions(in.imageSize); w <= 0 || h <= 0 {
+				in.imageSize = "" // "auto" and other provider-chosen sizes are unknown here
+			}
+		}
+		if in.imageUsage != nil && (in.imageSize == "" || in.imageQuality == "") {
+			cost = s.worstImageCost(in, ri, rt, sc, in.imageSize, in.imageQuality)
+		} else {
+			cost = s.perUnitCost(in, ri, rt, sc)
+		}
 		est := Estimate{Cost: cost, Source: EstimatePerUnit, Tier: "per_unit"}
 		if in.videoSeconds != nil {
 			est.MediaSeconds = *in.videoSeconds
@@ -89,10 +102,11 @@ func (s *Store) EstimateMaxCost(request *schemas.BifrostRequest, provider, model
 			return Estimate{Source: EstimateZero}
 		}
 		seconds := opts.TranscriptionSeconds
-		cost := s.computeCostFromInput(costInput{audioSeconds: &seconds}, ri, rt, sc)
-		if cost <= 0 && opts.AudioTokensPerSecond > 0 {
+		audioSeconds := float64(seconds)
+		cost := costTotal(s.computeCostFromInput(costInput{audioSeconds: &audioSeconds}, ri, rt, sc))
+		if tieredAudioInputPerSecondRate(pricing, 0) <= 0 && opts.AudioTokensPerSecond > 0 {
 			// Rows priced per audio token only: the duration becomes tokens.
-			cost = float64(seconds*opts.AudioTokensPerSecond) * tieredAudioTokenInputRate(pricing, 0, serviceTier{})
+			cost += float64(seconds*opts.AudioTokensPerSecond) * tieredAudioTokenInputRate(pricing, 0, serviceTier{})
 		}
 		est := Estimate{Cost: cost, Source: EstimatePerUnit, Tier: "per_unit", MediaSeconds: seconds}
 		if cost <= 0 {
@@ -107,7 +121,7 @@ func (s *Store) EstimateMaxCost(request *schemas.BifrostRequest, provider, model
 	est := Estimate{MaxInputTokens: maxIn, MaxOutputTokens: maxOut, BoundsFromEntry: fromEntry, Tier: "base", MultimodalTokens: mm.total()}
 	// Every tier the provider may bill is priced; the highest bounds the reservation.
 	for _, c := range tierCandidates(request, rt) {
-		cost := s.computeCostFromInput(costInput{usage: usage, tier: c.tier}, ri, rt, sc)
+		cost := costTotal(s.computeCostFromInput(costInput{usage: usage, tier: c.tier}, ri, rt, sc))
 		cost += mm.cost(pricing, maxIn+maxOut+mm.total(), c.tier)
 		if cost > est.Cost {
 			est.Cost, est.Tier = cost, c.name
@@ -123,6 +137,61 @@ func (s *Store) EstimateMaxCost(request *schemas.BifrostRequest, provider, model
 	return est
 }
 
+// costTotal is the total of a cost breakdown; nil prices to zero.
+func costTotal(c *schemas.BifrostCost) float64 {
+	if c == nil {
+		return 0
+	}
+	return c.TotalCost
+}
+
+// videoBandSizes are one size per resolution band of videoOutputPerSecondRate.
+var videoBandSizes = []string{"854x480", "1280x720", "1024x1024", "1920x1080", "3840x2160"}
+
+// perUnitCost prices a per-unit input. A video request without a size is priced
+// at the most expensive resolution band the row carries.
+func (s *Store) perUnitCost(in costInput, ri schemas.RoutingInfo, rt schemas.RequestType, sc LookupScopes) float64 {
+	cost := costTotal(s.computeCostFromInput(in, ri, rt, sc))
+	if in.videoSeconds == nil || in.videoSize != "" {
+		return cost
+	}
+	for _, size := range videoBandSizes {
+		in.videoSize = size
+		cost = max(cost, costTotal(s.computeCostFromInput(in, ri, rt, sc)))
+	}
+	return cost
+}
+
+// imageQualityCandidates and imageSizeCandidates bound an image request that
+// omits its quality or size: every pair is priced and the highest wins. One size
+// reaches each settlement threshold of rateForSize up to 4096x4096 (16 MP).
+//
+// TODO(not planned): the 32 MP and 64 MP tiers of upscalers, whose output size follows the input image.
+var (
+	imageQualityCandidates = []string{"auto", "low", "medium", "high", "standard"}
+	imageSizeCandidates    = []string{"1024x1024", "1024x1536", "1536x1024", "2048x2048", "2896x2896", "4096x4096"}
+)
+
+// worstImageCost prices an image request whose size or quality is unknown at the
+// most expensive candidate pair, through the same upstream pricing as a known pair.
+func (s *Store) worstImageCost(in costInput, ri schemas.RoutingInfo, rt schemas.RequestType, sc LookupScopes, size, quality string) float64 {
+	qualities, sizes := []string{quality}, []string{size}
+	if quality == "" {
+		qualities = imageQualityCandidates
+	}
+	if size == "" {
+		sizes = append([]string{""}, imageSizeCandidates...)
+	}
+	best := 0.0
+	for _, q := range qualities {
+		for _, sz := range sizes {
+			in.imageQuality, in.imageSize = q, sz
+			best = max(best, s.perUnitCost(in, ri, rt, sc))
+		}
+	}
+	return best
+}
+
 type tierCandidate struct {
 	name string
 	tier serviceTier
@@ -131,7 +200,8 @@ type tierCandidate struct {
 // tierCandidates lists the service tiers the request may be billed at:
 // base always; priority for service_tier priority or auto; flex for flex
 // (a strict discount the provider serves or rejects); fast for speed=fast;
-// the US inference geography multiplier applies to every candidate.
+// ultrafast for ultrafast; the US inference geography multiplier applies to
+// every candidate. OpenAI's "fast" is the renamed priority tier.
 func tierCandidates(request *schemas.BifrostRequest, rt schemas.RequestType) []tierCandidate {
 	var st *schemas.BifrostServiceTier
 	var speed, geo *string
@@ -154,7 +224,7 @@ func tierCandidates(request *schemas.BifrostRequest, rt schemas.RequestType) []t
 	out := []tierCandidate{{"base" + suffix, base}}
 	if st != nil {
 		switch *st {
-		case schemas.BifrostServiceTierPriority, schemas.BifrostServiceTierAuto:
+		case schemas.BifrostServiceTierPriority, schemas.BifrostServiceTierFast, schemas.BifrostServiceTierAuto:
 			t := base
 			t.isPriority = true
 			out = append(out, tierCandidate{"priority" + suffix, t})
@@ -162,6 +232,10 @@ func tierCandidates(request *schemas.BifrostRequest, rt schemas.RequestType) []t
 			t := base
 			t.isFlex = true
 			out = append(out, tierCandidate{"flex" + suffix, t})
+		case schemas.BifrostServiceTierUltrafast:
+			t := base
+			t.isUltrafast = true
+			out = append(out, tierCandidate{"ultrafast" + suffix, t})
 		}
 	}
 	if speed != nil && *speed == "fast" {
@@ -173,10 +247,18 @@ func tierCandidates(request *schemas.BifrostRequest, rt schemas.RequestType) []t
 }
 
 // estimateSurcharges adds the per-request costs Tier 1's token math misses:
-// one web-search query when the request enables search.
+// one web-search call when the request enables search, at the rate the
+// settlement bills (WebSearchCostPerRequest, seeded from the legacy
+// SearchContextCostPerQuery when the datasheet carries only that).
 func estimateSurcharges(request *schemas.BifrostRequest, rt schemas.RequestType, pricing *configstoreTables.TableModelPricing) float64 {
-	// TODO(not planned): one web-search query per request is assumed; the real count is known only after the call (N13).
-	if pricing.SearchContextCostPerQuery != nil && hasWebSearch(request, rt) {
+	if !hasWebSearch(request, rt) {
+		return 0
+	}
+	// TODO(not planned): one web-search call per request is assumed; the real count is known only after the call (N13).
+	switch {
+	case pricing.WebSearchCostPerRequest != nil:
+		return *pricing.WebSearchCostPerRequest
+	case pricing.SearchContextCostPerQuery != nil:
 		return *pricing.SearchContextCostPerQuery
 	}
 	return 0
@@ -363,14 +445,37 @@ func perUnitInput(request *schemas.BifrostRequest, rt schemas.RequestType, opts 
 			return costInput{}, false
 		}
 		return costInput{audioTextInputChars: utf8.RuneCountInString(request.SpeechRequest.Input.Input)}, true
-	case schemas.VideoGenerationRequest, schemas.VideoRemixRequest:
+	case schemas.VideoGenerationRequest, schemas.VideoRemixRequest, schemas.VideoEditRequest:
 		seconds, ok := videoSecondsForEstimate(request, opts)
 		if !ok {
 			return costInput{}, false
 		}
-		return costInput{videoSeconds: &seconds}, true
+		in := costInput{videoSeconds: &seconds, videoCount: requestedVideoClips(request)}
+		if r := request.VideoGenerationRequest; r != nil && r.Params != nil {
+			in.videoSize = r.Params.Size
+		}
+		return in, true
 	}
 	return costInput{}, false
+}
+
+// maxVideoClips is the largest clip count a provider generates per request (Veo sampleCount).
+const maxVideoClips = 4
+
+// requestedVideoClips is the number of clips a video request asks for: the
+// sampleCount or numberOfVideos extra parameter, 1 when absent, at most maxVideoClips.
+// Upstream videoClipCount counts the clips of a response instead.
+func requestedVideoClips(request *schemas.BifrostRequest) int {
+	r := request.VideoGenerationRequest
+	if r == nil || r.Params == nil {
+		return 1
+	}
+	for _, key := range []string{"sampleCount", "numberOfVideos"} {
+		if n, ok := schemas.SafeExtractIntPointer(r.Params.ExtraParams[key]); ok && n != nil {
+			return min(max(*n, 1), maxVideoClips)
+		}
+	}
+	return 1
 }
 
 // estimateImageParams extracts (n, size, quality) from the three image request
@@ -429,6 +534,9 @@ func videoSecondsForEstimate(request *schemas.BifrostRequest, opts EstimateOptio
 		}
 	case request.VideoRemixRequest != nil:
 		provider = request.VideoRemixRequest.Provider
+	case request.VideoEditRequest != nil:
+		// An edit runs as long as its input video, which only the caller can know.
+		return opts.VideoSeconds, opts.VideoSeconds > 0
 	default:
 		return 0, false
 	}

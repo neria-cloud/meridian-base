@@ -34,10 +34,10 @@ func TestStoreVaultSecretVar_StoresPlaintext(t *testing.T) {
 	if !e.IsFromVault() {
 		t.Error("IsFromVault() should be true after store")
 	}
-	if e.GetRawRef() != "vault.bifrost/tbl/id/value" {
-		t.Errorf("Ref() = %q, want %q", e.GetRawRef(), "vault.bifrost/tbl/id/value")
+	if e.GetRawRef() != "vault.meridian/tbl/id/value" {
+		t.Errorf("Ref() = %q, want %q", e.GetRawRef(), "vault.meridian/tbl/id/value")
 	}
-	if e.Val != "vault.bifrost/tbl/id/value" {
+	if e.Val != "vault.meridian/tbl/id/value" {
 		t.Errorf("Val = %q, want rewritten to vault ref", e.Val)
 	}
 }
@@ -93,7 +93,7 @@ func TestRemoveOwnedVaultSecretVars_SkipsFragmentRefs(t *testing.T) {
 		Fragment SecretVar `gorm:"column:fragment"`
 	}
 	m := &model{
-		Normal:   SecretVar{Val: "vault.bifrost/m/1/normal", ref: "vault.bifrost/m/1/normal", SecretType: SecretTypeVault},
+		Normal:   SecretVar{Val: "vault.meridian/m/1/normal", ref: "vault.meridian/m/1/normal", SecretType: SecretTypeVault},
 		Fragment: SecretVar{Val: "vault.external/db#apiKey", ref: "vault.external/db#apiKey", SecretType: SecretTypeVault},
 	}
 
@@ -168,7 +168,7 @@ func TestStoreOwnedVaultSecretVars_WalksMap(t *testing.T) {
 		t.Errorf("stored Authorization = %q, want %q", got, "secret-token")
 	}
 	auth := m.Headers["Authorization"]
-	if !auth.IsFromVault() || auth.GetRawRef() != "vault.bifrost/m/1/headers/Authorization" {
+	if !auth.IsFromVault() || auth.GetRawRef() != "vault.meridian/m/1/headers/Authorization" {
 		t.Errorf("map entry not converted to vault ref: val=%q ref=%q fromVault=%v", auth.Val, auth.GetRawRef(), auth.IsFromVault())
 	}
 	if env := m.Headers["X-Env"]; env.IsFromSecret() && env.GetRawRef() == "env.X" {
@@ -192,7 +192,7 @@ func TestRemoveOwnedVaultSecretVars_WalksMap(t *testing.T) {
 	}
 	m := &model{
 		Headers: map[string]SecretVar{
-			"Owned":    SecretVar{Val: "vault.bifrost/m/1/headers/Owned", ref: "vault.bifrost/m/1/headers/Owned", SecretType: SecretTypeVault},
+			"Owned":    SecretVar{Val: "vault.meridian/m/1/headers/Owned", ref: "vault.meridian/m/1/headers/Owned", SecretType: SecretTypeVault},
 			"External": SecretVar{Val: "vault.external/db#key", ref: "vault.external/db#key", SecretType: SecretTypeVault},
 		},
 	}

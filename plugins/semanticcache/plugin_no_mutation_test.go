@@ -113,7 +113,7 @@ func TestCachingDoesNotMutateRequestSentToProvider(t *testing.T) {
 		Logger:     logger,
 	})
 	if err != nil {
-		t.Fatalf("meridian.Init: %v", err)
+		t.Fatalf("bifrost.Init: %v", err)
 	}
 	defer client.Shutdown()
 	cachePlugin.(*Plugin).SetEmbeddingRequestExecutor(client.EmbeddingRequest)

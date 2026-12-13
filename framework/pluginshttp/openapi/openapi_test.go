@@ -15,6 +15,7 @@ var hooks = []string{
 	"HTTPTransportPreAuthHook", "HTTPTransportPreHook", "HTTPTransportPostHook", "HTTPTransportStreamChunkHook",
 	"PreRequestHook", "PreLLMHook", "PostLLMHook", "PreMCPHook", "PostMCPHook", "PreMCPConnectionHook", "PostMCPConnectionHook",
 	"Inject", "MarshalConfigForStorage", "RedactConfig",
+	"HTTPTransportResponseHeadersHook", "PreA2AHook", "PostA2AHook",
 }
 
 func TestDocumentLoadsAndCoversEveryHook(t *testing.T) {
@@ -112,6 +113,11 @@ func TestSchemaPropertiesMatchGeneratedTypes(t *testing.T) {
 		"PostMCPConnectionHookRequest": pluginshttp.PostMCPConnectionHookRequest{}, "PostMCPConnectionHookResponse": pluginshttp.PostMCPConnectionHookResponse{},
 		"InjectRequest": pluginshttp.InjectRequest{}, "InjectResponse": pluginshttp.InjectResponse{},
 		"ConfigMapRequest": pluginshttp.ConfigMapRequest{}, "ConfigMapResponse": pluginshttp.ConfigMapResponse{},
+		"HTTPTransportResponseHeadersHookRequest": pluginshttp.HTTPTransportResponseHeadersHookRequest{}, "HTTPTransportResponseHeadersHookResponse": pluginshttp.HTTPTransportResponseHeadersHookResponse{},
+		"PreA2AHookRequest": pluginshttp.PreA2AHookRequest{}, "PreA2AHookResponse": pluginshttp.PreA2AHookResponse{},
+		"PostA2AHookRequest": pluginshttp.PostA2AHookRequest{}, "PostA2AHookResponse": pluginshttp.PostA2AHookResponse{},
+		"HTTPResponseMetadata": pluginshttp.HTTPResponseMetadata{}, "A2ARequest": pluginshttp.A2ARequest{},
+		"A2AResponse": pluginshttp.A2AResponse{}, "A2AShortCircuit": pluginshttp.A2AShortCircuit{}, "SpanEnrichment": pluginshttp.SpanEnrichment{},
 	}
 	for name, v := range types {
 		props, ok := d.SchemaProperties(name)

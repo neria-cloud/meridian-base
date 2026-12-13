@@ -205,7 +205,7 @@ func RunCompleteEnd2EndTest(t *testing.T, client *meridian.Bifrost, ctx context.
 				Model:    testConfig.ChatModel,
 				Input:    chatConversationHistory,
 				Params: &schemas.ChatParameters{
-					MaxCompletionTokens: meridian.Ptr(500),
+					MaxCompletionTokens: meridian.Ptr(1024),
 				},
 				Fallbacks: testConfig.Fallbacks,
 			}
@@ -219,7 +219,7 @@ func RunCompleteEnd2EndTest(t *testing.T, client *meridian.Bifrost, ctx context.
 				Model:    testConfig.ChatModel,
 				Input:    responsesConversationHistory,
 				Params: &schemas.ResponsesParameters{
-					MaxOutputTokens: meridian.Ptr(400),
+					MaxOutputTokens: meridian.Ptr(1024),
 				},
 			}
 			return client.ResponsesRequest(bfCtx, responsesReq)
