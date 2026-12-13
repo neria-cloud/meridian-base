@@ -5,9 +5,9 @@ go 1.27.4
 require (
 	github.com/bytedance/sonic v1.15.3-0.20260730064818-2a36d6da63e2
 	github.com/google/uuid v1.6.0
+	github.com/maximhq/maxim-go v0.2.1
 	github.com/neria-cloud/meridian-base/core v1.17.0
 	github.com/neria-cloud/meridian-base/framework v1.14.0
-	github.com/maximhq/maxim-go v0.2.1
 )
 
 require (
