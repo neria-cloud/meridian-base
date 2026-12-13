@@ -281,6 +281,10 @@ github.com/maximhq/mcp-go v0.0.0-20261102181017-b7da3bc145a1/go.mod h1:6L8eBboql
 github.com/molecule-man/go-brrr v1.0.1 h1:cEjgx8hgNw6UGdhQ94SPDbPkKuRbkUcxBO3IzbGpA/o=
 github.com/molecule-man/go-brrr v1.0.1/go.mod h1:7ybW6/7gA3oKY45jOfVNjSJDtrr6ea4tzbsTkjmQDC4=
 github.com/montanaflynn/stats v0.0.0-20171201202039-1bf9dbcd8cbe/go.mod h1:wL8QJuTMNUDYhXwkmfOly8iTdp5TEcJFWZD2D7SIkUc=
+github.com/neria-cloud/meridian-base/core v1.17.0 h1:gHMoBNOBr1psVUDJR1xi0/TcSO64LPDIY0mkRaTLucU=
+github.com/neria-cloud/meridian-base/core v1.17.0/go.mod h1:EDmwE5z0iq2eovc4jOaXd1yVIpYXgJzEsR+Ia9GfHEw=
+github.com/neria-cloud/meridian-base/framework v1.14.0 h1:MAh4MU8xRsoOhZRTn+/phmCffDrjblUsFiUErkUKssY=
+github.com/neria-cloud/meridian-base/framework v1.14.0/go.mod h1:XpK6V0P/BvcqyqgGL6jA1N1159KuUY4b05cdAHDECVs=
 github.com/oapi-codegen/nullable v1.1.0 h1:eAh8JVc5430VtYVnq00Hrbpag9PFRGWLjxR1/3KntMs=
 github.com/oapi-codegen/nullable v1.1.0/go.mod h1:KUZ3vUzkmEKY90ksAmit2+5juDIhIZhfDl+0PwOQlFY=
 github.com/oapi-codegen/runtime v1.6.0 h1:7Xx+GlueD6nRuyKoCPzL434Jfi3BetbiJOrzCHp/VPU=
