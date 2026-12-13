@@ -209,6 +209,7 @@ func Init(ctx context.Context, config *Config, configStore configstore.ConfigSto
 			}
 		}()
 		wg.Wait()
+		pricingErr, paramsErr = mc.toleratedStartupErr(pricingErr), mc.toleratedStartupErr(paramsErr)
 		if pricingErr != nil {
 			return nil, pricingErr
 		}
@@ -267,10 +268,10 @@ func Init(ctx context.Context, config *Config, configStore configstore.ConfigSto
 			}
 		}
 	} else {
-		if err := mc.datasheet.LoadFromURLIntoMemory(ctx); err != nil {
+		if err := mc.loadIntoMemory(ctx, mc.datasheet.URL(), mc.datasheet.LoadFromURLIntoMemory); err != nil {
 			return nil, fmt.Errorf("failed to load pricing data into memory: %w", err)
 		}
-		if err := mc.datasheet.LoadModelParamsFromURLIntoMemory(ctx); err != nil {
+		if err := mc.loadIntoMemory(ctx, mc.datasheet.ModelParametersURL(), mc.datasheet.LoadModelParamsFromURLIntoMemory); err != nil {
 			return nil, fmt.Errorf("failed to load model parameters from URL: %w", err)
 		}
 	}
@@ -579,6 +580,9 @@ func (mc *ModelCatalog) runPricingSync(ctx context.Context) (ran bool, err error
 	if !mc.syncGateOpen(ctx) {
 		return false, nil
 	}
+	if mc.datasheet.URL() == "" {
+		return true, nil
+	}
 	return true, mc.datasheet.SyncFromURL(ctx)
 }
 
@@ -589,6 +593,9 @@ func (mc *ModelCatalog) runParamsSync(ctx context.Context) (ran bool, err error)
 	if !mc.syncGateOpen(ctx) {
 		mc.logger.Debug("model parameters sync cancelled by custom gate")
 		return false, nil
+	}
+	if mc.datasheet.ModelParametersURL() == "" {
+		return true, nil
 	}
 	if mc.configStore == nil {
 		return true, mc.datasheet.SyncModelParamsFromURL(ctx)

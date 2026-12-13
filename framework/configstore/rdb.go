@@ -114,12 +114,21 @@ func lockClientConfigRow(tx *gorm.DB) error {
 // budgetNamesNoOwner reports whether a budget write names none of the owner columns.
 func budgetNamesNoOwner(budget *tables.TableBudget) bool {
 	return budget.TeamID == nil && budget.VirtualKeyID == nil && budget.ProviderConfigID == nil &&
-		budget.ModelConfigID == nil && budget.CustomerID == nil && budget.BusinessUnitID == nil
+		budget.ModelConfigID == nil && budget.CustomerID == nil && budget.BusinessUnitID == nil &&
+		budget.UserID == nil
 }
 
 // lockBudgetOwner locks the owning governance parent before mutating a budget row.
 func lockBudgetOwner(ctx context.Context, txDB *gorm.DB, budget tables.TableBudget) error {
 	switch {
+	case budget.UserID != nil:
+		var user struct{ ID string }
+		if err := dbForUpdate(txDB.WithContext(ctx)).Table("users").Select("id").Where("id = ?", *budget.UserID).Take(&user).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			return err
+		}
 	case budget.VirtualKeyID != nil && *budget.VirtualKeyID != "":
 		var vk tables.TableVirtualKey
 		if err := dbForUpdate(txDB.WithContext(ctx)).First(&vk, "id = ?", *budget.VirtualKeyID).Error; err != nil {
@@ -6262,6 +6271,9 @@ func (s *RDBConfigStore) UpdateBudget(ctx context.Context, budget *tables.TableB
 			return err
 		}
 		ownerBudget := *budget
+		if ownerBudget.UserID == nil {
+			ownerBudget.UserID = existing.UserID
+		}
 		if ownerBudget.VirtualKeyID == nil {
 			ownerBudget.VirtualKeyID = existing.VirtualKeyID
 		}
@@ -6301,6 +6313,7 @@ func (s *RDBConfigStore) UpdateBudget(ctx context.Context, budget *tables.TableB
 		// owner is an ownership change and is applied as given.
 		if budgetNamesNoOwner(budget) {
 			budget.BusinessUnitID = existing.BusinessUnitID
+			budget.UserID = existing.UserID
 		}
 		// Preserve MC ownership if already migrated; config.json sync would otherwise revert it.
 		if existing.ModelConfigID != nil {

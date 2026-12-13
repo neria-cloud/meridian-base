@@ -218,7 +218,7 @@ func (h *RSSFeedsHandler) updateFeed(ctx *fasthttp.RequestCtx) {
 		return
 	}
 	if feed.URL != previousURL {
-		h.manager.Forget(previousURL)
+		h.manager.Forget(resolveRSSFeedURL(previousURL))
 	}
 	feed.UpdatedAt = time.Now().UTC()
 	SendJSON(ctx, feed)
@@ -247,7 +247,7 @@ func (h *RSSFeedsHandler) deleteFeed(ctx *fasthttp.RequestCtx) {
 		h.sendStoreError(ctx, err)
 		return
 	}
-	h.manager.Forget(feed.URL)
+	h.manager.Forget(resolveRSSFeedURL(feed.URL))
 	SendJSON(ctx, map[string]string{"message": "Feed deleted"})
 }
 
@@ -363,8 +363,9 @@ func (h *RSSFeedsHandler) listItems(ctx *fasthttp.RequestCtx) {
 	fetchCtx, cancel := context.WithTimeout(context.Background(), rssItemsFetchTimeout)
 	defer cancel()
 	type result struct {
-		items []rssfeed.Item
-		err   error
+		items   []rssfeed.Item
+		err     error
+		skipped bool
 	}
 	// A feed still waiting for a slot or still fetching when fetchCtx expires is
 	// reported as failed. Manager.Get detaches its shared fetch from fetchCtx, so
@@ -379,13 +380,21 @@ func (h *RSSFeedsHandler) listItems(ctx *fasthttp.RequestCtx) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
+			feedURL := resolveRSSFeedURL(enabled[i].URL)
+			if feedURL == "" {
+				mu.Lock()
+				results[i] = result{skipped: true}
+				finished[i] = true
+				mu.Unlock()
+				return
+			}
 			select {
 			case slots <- struct{}{}:
 			case <-fetchCtx.Done():
 				return
 			}
 			defer func() { <-slots }()
-			items, fetchErr := h.manager.Get(fetchCtx, enabled[i].URL)
+			items, fetchErr := h.manager.Get(fetchCtx, feedURL)
 			mu.Lock()
 			results[i] = result{items: items, err: fetchErr}
 			finished[i] = true
@@ -413,6 +422,9 @@ func (h *RSSFeedsHandler) listItems(ctx *fasthttp.RequestCtx) {
 	mu.Unlock()
 	response := rssItemsResponse{Enabled: true, Items: []RSSItem{}, Errors: []rssFeedError{}, FeedIcons: map[uint]string{}}
 	for i, feed := range enabled {
+		if collected[i].skipped {
+			continue
+		}
 		if collected[i].err != nil {
 			logger.Debug("rss feed %q (%s) failed: %v", feed.Name, feed.URL, collected[i].err)
 			// Bifrost's own feed failing is nothing an admin can fix, so it is only logged.
@@ -449,6 +461,9 @@ func (h *RSSFeedsHandler) listItems(ctx *fasthttp.RequestCtx) {
 // HTML page is rejected at the form instead of failing silently in the tray.
 // It returns an empty string on success.
 func (h *RSSFeedsHandler) probeFeed(feedURL string) string {
+	if feedURL = resolveRSSFeedURL(feedURL); feedURL == "" {
+		return rssFeedSkippedMessage
+	}
 	probeCtx, cancel := context.WithTimeout(context.Background(), rssItemsFetchTimeout)
 	defer cancel()
 	if _, err := h.manager.Fetch(probeCtx, feedURL); err != nil {

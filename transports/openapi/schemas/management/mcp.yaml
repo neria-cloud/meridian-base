@@ -377,10 +377,10 @@ MCPClientCreateRequest:
   discriminator:
     propertyName: connection_type
     mapping:
-      http: '#/MCPClientCreateRequestHTTP'
-      sse: '#/MCPClientCreateRequestSSE'
-      stdio: '#/MCPClientCreateRequestSTDIO'
-      openapi: '#/MCPClientCreateRequestOpenAPI'
+      http: '#/components/schemas/MCPClientCreateRequestHTTP'
+      sse: '#/components/schemas/MCPClientCreateRequestSSE'
+      stdio: '#/components/schemas/MCPClientCreateRequestSTDIO'
+      openapi: '#/components/schemas/MCPClientCreateRequestOpenAPI'
   description: |
     MCP client configuration for creating a new client (tool_pricing not available at creation).
     The schema varies based on connection_type:

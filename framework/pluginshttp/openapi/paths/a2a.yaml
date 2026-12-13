@@ -1,0 +1,53 @@
+# a2a operations — POST /api/meridian/plugin/v1/{method}
+
+pre-a2a-hook:
+  post:
+    operationId: PreA2AHook
+    x-meridian-hook: PreA2AHook
+    summary: Before an A2A call
+    description: May mutate the request (echoed back) or short-circuit with a response or an error.
+    tags:
+    - A2APlugin
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/a2a.yaml#/PreA2AHookRequest'
+    responses:
+      '200':
+        description: The call ran; hook-level errors are inside the message
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/a2a.yaml#/PreA2AHookResponse'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/TransportError'
+      '500':
+        $ref: '../openapi.yaml#/components/responses/TransportError'
+
+post-a2a-hook:
+  post:
+    operationId: PostA2AHook
+    x-meridian-hook: PostA2AHook
+    summary: After an A2A call
+    description: May replace the response or the error.
+    tags:
+    - A2APlugin
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/a2a.yaml#/PostA2AHookRequest'
+    responses:
+      '200':
+        description: The call ran; hook-level errors are inside the message
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/a2a.yaml#/PostA2AHookResponse'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/TransportError'
+      '500':
+        $ref: '../openapi.yaml#/components/responses/TransportError'

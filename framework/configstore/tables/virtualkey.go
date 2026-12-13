@@ -275,6 +275,7 @@ type TableVirtualKey struct {
 	// side being able to preload it. Whoever owns the business unit resolves the name.
 	BusinessUnitID *string `gorm:"type:varchar(255);index" json:"business_unit_id,omitempty"`
 	RateLimitID    *string `gorm:"type:varchar(255);index" json:"rate_limit_id,omitempty"`
+	UserID         *string `gorm:"type:varchar(255);index:idx_governance_virtual_keys_user_id" json:"user_id,omitempty"`
 
 	CalendarAligned bool `gorm:"default:false" json:"calendar_aligned"`
 

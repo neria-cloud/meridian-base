@@ -559,6 +559,9 @@ VirtualKey:
       type: array
       items:
         $ref: '#/VirtualKeyMCPConfig'
+    user_id:
+      type: [string, 'null']
+      description: ID of the user that owns this virtual key directly. Mutually exclusive with team_id, customer_id and business_unit_id.
     team_id:
       type: string
     customer_id:
@@ -753,6 +756,9 @@ CreateVirtualKeyRequest:
             type: array
             items:
               type: string
+    user_id:
+      type: [string, 'null']
+      description: ID of the user that owns this virtual key directly. Mutually exclusive with team_id, customer_id and business_unit_id. On update only the unchanged owner is accepted; adding, clearing or changing it is rejected (400).
     team_id:
       type: string
       description: Owning team. At most one of team_id, customer_id and business_unit_id may be set.
@@ -922,6 +928,9 @@ UpdateVirtualKeyRequest:
             type: array
             items:
               type: string
+    user_id:
+      type: [string, 'null']
+      description: ID of the user that owns this virtual key directly. Mutually exclusive with team_id, customer_id and business_unit_id. On update only the unchanged owner is accepted; adding, clearing or changing it is rejected (400).
     team_id:
       type: [string, 'null']
       description: Owning team. Setting it clears customer_id and business_unit_id; null or "" clears the owner. At most one of the three owner fields may name an owner.

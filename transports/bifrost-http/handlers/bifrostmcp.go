@@ -174,7 +174,7 @@ func (m *BifrostMCP) Start(ctx context.Context) {
 	}
 	go func() {
 		if _, err := m.loadHeld(ctx); err != nil {
-			logger.Warn("[Meridian MCP] %s: %v", bifrostMCPUnavailableMsg, err)
+			logBifrostMCPLoadFailure(err)
 		}
 	}()
 }
@@ -290,6 +290,9 @@ func loadBifrostMCPServer(ctx context.Context, opts BifrostMCPOptions) (*bifrost
 	source := strings.TrimSpace(opts.SpecURL)
 	if source == "" {
 		source = DefaultOpenAPIURL
+	}
+	if source = resolveOpenAPISpecSource(source); source == "" {
+		return nil, ErrBifrostMCPSpecSkipped
 	}
 	// The source is reported with its userinfo and query values masked: a settings
 	// URL can carry a token, and both the error and the log line below reach logs.
@@ -795,9 +798,12 @@ func bifrostMCPOnlyVirtualKey(req *fasthttp.Request) bool {
 func (h *BifrostMCPHandler) handlePost(ctx *fasthttp.RequestCtx) {
 	loaded, err := h.mcp.load(ctx)
 	if err != nil {
-		logger.Warn("[Meridian MCP] %s: %v", bifrostMCPUnavailableMsg, err)
+		logBifrostMCPLoadFailure(err)
 		msg := bifrostMCPUnavailableMsg
-		if errors.Is(err, ErrBifrostMCPNoBifrostURL) {
+		switch {
+		case errors.Is(err, ErrBifrostMCPSpecSkipped):
+			msg = ErrBifrostMCPSpecSkipped.Error()
+		case errors.Is(err, ErrBifrostMCPNoBifrostURL):
 			msg = ErrBifrostMCPNoBifrostURL.Error()
 		}
 		SendError(ctx, fasthttp.StatusServiceUnavailable, msg)

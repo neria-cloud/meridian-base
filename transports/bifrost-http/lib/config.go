@@ -4031,6 +4031,10 @@ func syncAgentRegistrationsFromFile(ctx context.Context, config *Config, fileAge
 
 // loadGovernanceConfig loads and merges governance config from file
 func loadGovernanceConfig(ctx context.Context, config *Config, configData *ConfigData) {
+	if err := validateUserGovernanceFile(ctx, config, configData); err != nil {
+		logger.Fatal("invalid user governance configuration: %v", err)
+		return
+	}
 	if configData.Governance != nil {
 		if err := resolveGovernanceKeyReferences(ctx, config, configData.Governance); err != nil {
 			logger.Fatal("failed to resolve governance key references: %v", err)
@@ -5672,9 +5676,16 @@ func pruneGovernanceConfigToFile(ctx context.Context, config *Config, configData
 	logger.Debug("source_of_truth=config.json: pruning governance rows not present in config file")
 	protected := resolveProtectedVirtualKeys(ctx, config.ConfigStore,
 		virtualKeyPruneCandidates(config.GovernanceConfig.VirtualKeys, configData))
+	userGovernance, userGovernanceErr := collectProtectedUserGovernance(ctx, config.ConfigStore, nil)
+	if userGovernanceErr != nil {
+		logger.Fatal("failed to resolve user governance: %v", userGovernanceErr)
+		return
+	}
+	protected = userGovernance.protectVirtualKeys(protected)
 	// From the store: the merged entries came from the file, which carries no provider-config ids.
 	tierOfProviderConfig, tiersKnown := providerConfigTiers(ctx, config.ConfigStore)
 	keepBudgets, keepRateLimits := governanceLimitsToKeep(ctx, config.ConfigStore, config.GovernanceConfig, configData, protected, tierOfProviderConfig, tiersKnown)
+	userGovernance.keepLimits(keepBudgets, keepRateLimits)
 	budgetIDsInConfigJSON := declaredBudgetIDs(configData.Governance.Budgets)
 	pruneDeclarations := declarationsInFile(configData.Governance)
 	prunedFileModelConfigIDs := pruneDeclarations.modelConfigIDs
@@ -5743,7 +5754,7 @@ func pruneGovernanceConfigToFile(ctx context.Context, config *Config, configData
 				if existing.ID == "" || keep[existing.ID] {
 					continue
 				}
-				if !fileManagedModelConfigScope(existing.Scope) || keyLimits[existing.ID] {
+				if !fileManagedModelConfigScope(existing.Scope) || keyLimits[existing.ID] || userGovernance.modelConfigs[existing.ID] {
 					nextModelConfigs = append(nextModelConfigs, existing)
 					continue
 				}

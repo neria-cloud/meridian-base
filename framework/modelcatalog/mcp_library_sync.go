@@ -127,6 +127,9 @@ func SyncMCPLibrary(ctx context.Context, url string, store configstore.ConfigSto
 	if url == "" {
 		url = DefaultMCPLibraryURL
 	}
+	if url = resolveMCPLibrarySource(url); url == "" {
+		return 0, nil
+	}
 
 	// A local catalog file either exists or it does not; retrying with backoff
 	// only adds boot latency on an air-gapped host with a bad path. Retries stay
